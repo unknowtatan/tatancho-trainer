@@ -2,6 +2,8 @@
 -- Los id de positions y lessons son estables (hash del contenido): al regenerar la base con
 -- partidas nuevas, el progreso guardado en el celular sigue apuntando a la misma lección.
 PRAGMA foreign_keys = ON;
+-- Súbelo al cambiar tablas o CHECK, junto con Base.esquema: la app migra el progreso sola.
+PRAGMA user_version = 2;
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY, value TEXT NOT NULL

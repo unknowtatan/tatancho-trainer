@@ -468,13 +468,17 @@ class Evolucion {
 
     final orden = filas.where((f) => (f['n'] as int) >= minimo).toList()
       ..sort((a, b) => peso(b).compareTo(peso(a)));
-    final porLinea = <String, int>{};
+    final porLinea = <String, int>{}, porColor = <bool, int>{};
     return orden
         .where((f) {
           final linea = partir(f['lead'] as String).take(6).join(' ');
           return (porLinea[linea] = (porLinea[linea] ?? 0) + 1) <= 3;
         })
-        .take(max)
+        .where((f) {
+          // Mitad para cada color: si no, el color que más juega se lleva todo el cupo.
+          final blancas = partir(f['lead'] as String).length.isEven;
+          return (porColor[blancas] = (porColor[blancas] ?? 0) + 1) <= (max + 1) ~/ 2;
+        })
         .map((f) => {
               ...f,
               'debil': (f['n'] as int) >= 10 &&

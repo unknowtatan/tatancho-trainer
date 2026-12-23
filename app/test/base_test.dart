@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tatancho_trainer/base.dart';
 
 import 'ayudas.dart';
@@ -19,6 +20,14 @@ void main() {
       expect(s.length, 8);
       expect(s.map((l) => l.id).toSet().length, 8);
       expect(s.every((l) => l.modo == m), isTrue);
+    }
+  });
+
+  test('una sesión se puede pedir por color', () async {
+    for (final c in ['w', 'b']) {
+      final s = await b.sesion(lado: c);
+      expect(s.length, 8);
+      expect(s.every((l) => (l.previas.length.isEven ? 'w' : 'b') == c), isTrue);
     }
   });
 
@@ -68,5 +77,35 @@ void main() {
     expect(activas.map((x) => x['id']).toSet(), {l.id, 'propia1'});
     expect(await b.db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     await File(ruta).delete();
+  });
+
+  test('migrar de un esquema viejo conserva progreso, líneas propias y rivales', () async {
+    expect(await b.db.getVersion(), Base.esquema, reason: 'el pipeline y la app van a la par');
+    // Base vieja: sin la tabla nueva, con una lección que el contenido actual ya no trae.
+    final l = (await b.sesion()).first;
+    await b.responder(l, acierto: true);
+    await b.db.execute("INSERT INTO lessons SELECT 'vieja1',mode,kind,source,master_ref,position_id,opening_id,lead,"
+        'played_uci,solution_uci,accepted,engine_uci,cp_solution,cp_played,win_loss,attack,frequency,score,is_bridge,'
+        'continuation,explanation,priority,parent_id,created_by,1 FROM lessons WHERE id=?', [l.id]);
+    await b.db.execute("INSERT INTO lessons SELECT 'propia1',mode,kind,source,master_ref,position_id,opening_id,lead,"
+        'played_uci,solution_uci,accepted,engine_uci,cp_solution,cp_played,win_loss,attack,frequency,score,is_bridge,'
+        "continuation,explanation,priority,parent_id,'app',1 FROM lessons WHERE id=?", [l.id]);
+    await b.db.insert('srs_progress', {'lesson_id': 'vieja1', 'box': 3, 'due_day': hoy});
+    await b.db.insert('rivals', {'username': 'alguien'});
+    await b.db.insert('rival_accounts', {'username': 'alguien', 'account': 'alguien', 'origin': 'pgn', 'n_games': 9});
+    await b.ponerMeta('tema', 'oscuro');
+    await b.db.execute('DROP TABLE course_games');
+    final nueva = await baseDePrueba();
+    await nueva.heredar(b.db.path);
+    expect((await nueva.resumen()).xpHoy, 10);
+    final cajas = {for (final f in await nueva.db.query('srs_progress')) f['lesson_id']: f['box']};
+    expect(cajas, {l.id: 1, 'vieja1': 3});
+    final act = {for (final f in await nueva.db.query('lessons', where: "id IN ('vieja1','propia1')")) f['id']: f['active']};
+    expect(act, {'vieja1': 0, 'propia1': 1});
+    expect((await nueva.rivales()).single['n_games'], 9);
+    expect(await nueva.meta('tema'), 'oscuro');
+    expect((await nueva.rendimiento('halloween', 'bullet'))!.partidas, greaterThan(500));
+    expect(await nueva.db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+    await nueva.db.close();
   });
 }

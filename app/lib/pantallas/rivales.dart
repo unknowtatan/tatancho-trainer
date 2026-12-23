@@ -170,7 +170,9 @@ class _PantallaRivalState extends State<PantallaRival> {
         return aviso(context, 'No encontré puntos de quiebre claros. Prueba con más partidas o usa el árbol.');
       }
     }
-    await abrirSesion(context, rival: u);
+    final s = await _color('¿Qué color vas a preparar?');
+    if (s == null || !mounted) return;
+    await abrirSesion(context, rival: u, lado: s == Side.white ? 'w' : 'b');
     _leer();
   }
 

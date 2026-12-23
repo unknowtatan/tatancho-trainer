@@ -57,8 +57,21 @@ class Base {
       await volcar('$destino.nueva');
       await File('$destino.nueva').rename(destino); // si se corta a mitad, no queda una base rota
     }
-    final b = Base(await openDatabase(destino,
-        onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON')));
+    Future<Base> abrirEn(String a) async =>
+        Base(await openDatabase(a, onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON')));
+    var b = await abrirEn(destino);
+    if (await b.db.getVersion() < esquema) {
+      // Tablas distintas: se llena una base nueva con lo tuyo y solo al final reemplaza a la vieja.
+      await b.db.close();
+      final migrando = ruta.join(dir, 'migrando.db');
+      await deleteDatabase(migrando);
+      await volcar(migrando);
+      final n = await abrirEn(migrando);
+      await n.heredar(destino);
+      await n.db.close();
+      await File(migrando).rename(destino);
+      b = await abrirEn(destino);
+    }
     if (await b.meta('content_version') != version) {
       final nueva = ruta.join(dir, 'contenido-nuevo.db');
       await volcar(nueva);
@@ -66,6 +79,47 @@ class Base {
       await File(nueva).delete();
     }
     return b;
+  }
+
+  static const esquema = 2; // igual que user_version en pipeline/esquema.sql
+
+  /// Trae de una base con esquema viejo lo que es de la persona: progreso, racha, líneas propias,
+  /// rivales y ajustes. El contenido y la fecha de la última partida se quedan los nuevos.
+  Future<void> heredar(String archivo) async {
+    await db.execute('PRAGMA foreign_keys = OFF');
+    await db.execute('ATTACH DATABASE ? AS vieja', [archivo]);
+    try {
+      await db.transaction((t) async {
+        Future<void> traer(String tabla, [String donde = 'true']) async {
+          Future<Set<Object?>> cols(String b) async =>
+              (await t.rawQuery('PRAGMA $b.table_info($tabla)')).map((c) => c['name']).toSet();
+          final c = (await cols('main')).intersection(await cols('vieja')).join(',');
+          if (c.isEmpty) return;
+          await t.execute('INSERT OR IGNORE INTO main.$tabla ($c) SELECT $c FROM vieja.$tabla WHERE $donde');
+        }
+
+        // Lecciones propias o ya vistas. Las vistas que el contenido nuevo no trae entran apagadas.
+        const mias = "id IN (SELECT id FROM vieja.lessons WHERE created_by='app' "
+            'OR id IN (SELECT lesson_id FROM vieja.srs_progress))';
+        final nuevas = (await t.rawQuery('SELECT id FROM main.lessons')).map((f) => f['id']).toSet();
+        await traer('openings');
+        await traer('positions', 'id IN (SELECT position_id FROM vieja.lessons WHERE $mias)');
+        await traer('engine_lines', 'position_id IN (SELECT position_id FROM vieja.lessons WHERE $mias)');
+        await traer('lessons', mias);
+        for (final f in await t.rawQuery("SELECT id FROM main.lessons WHERE created_by='pipeline'")) {
+          if (!nuevas.contains(f['id'])) {
+            await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
+          }
+        }
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings']) {
+          await traer(x);
+        }
+        await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");
+      });
+    } finally {
+      await db.execute('DETACH DATABASE vieja');
+      await db.execute('PRAGMA foreign_keys = ON');
+    }
   }
 
   Future<void> mezclar(String archivo) async {
@@ -127,7 +181,7 @@ class Base {
 
   /// Una sesión corta: primero lo vencido (lo que más fallas va antes), luego material nuevo.
   Future<List<Leccion>> sesion(
-      {String? modo, String? apertura, int? unidad, String? rival, int n = 8, math.Random? azar}) async {
+      {String? modo, String? apertura, int? unidad, String? rival, String? lado, int n = 8, math.Random? azar}) async {
     final filtro = StringBuffer('1=1');
     final args = <Object?>[];
     void y(String c, Object v) {
@@ -137,6 +191,7 @@ class Base {
 
     if (modo != null) y('l.mode=?', modo);
     if (apertura != null) y('l.opening_id=?', apertura);
+    if (lado != null) y('p.side=?', lado);
     if (unidad != null) {
       y('p.ply>=?', unidades[unidad].$2);
       y('p.ply<=?', unidades[unidad].$3);

@@ -19,8 +19,8 @@ const titulosModo = {
 };
 
 /// Abre una sesión con los filtros dados, o avisa si no hay lecciones.
-Future<void> abrirSesion(BuildContext c, {String? modo, String? apertura, int? unidad, String? rival}) async {
-  final ls = await App.i.base.sesion(modo: modo, apertura: apertura, unidad: unidad, rival: rival);
+Future<void> abrirSesion(BuildContext c, {String? modo, String? apertura, int? unidad, String? rival, String? lado}) async {
+  final ls = await App.i.base.sesion(modo: modo, apertura: apertura, unidad: unidad, rival: rival, lado: lado);
   if (!c.mounted) return;
   if (ls.isEmpty) return aviso(c, 'Todavía no hay lecciones aquí.');
   await Navigator.push(c, MaterialPageRoute<void>(builder: (_) => PantallaLeccion(ls)));
