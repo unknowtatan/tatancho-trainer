@@ -1,0 +1,43 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+
+import 'base.dart';
+import 'evolucion.dart';
+import 'lichess.dart';
+import 'motor.dart';
+
+/// Lo que comparten todas las pantallas.
+class App {
+  App._(this.base, this.motor) : evolucion = Evolucion(base, motor);
+  static late App i;
+
+  final Base base;
+  final Motor motor;
+  final Evolucion evolucion;
+  final api = Lichess();
+
+  /// Sube cada vez que cambian los datos; las pantallas se vuelven a leer.
+  final cambios = ValueNotifier(0);
+  final tema = ValueNotifier('sistema');
+  bool vibrar = true, sonar = true;
+
+  static Future<void> iniciar() async {
+    final b = await Base.abrir();
+    i = App._(b, await Motor.obtener());
+    i.tema.value = await b.meta('tema') ?? 'sistema';
+    i.vibrar = await b.meta('vibrar') != '0';
+    i.sonar = await b.meta('sonar') != '0';
+  }
+
+  void refrescar() => cambios.value++;
+
+  Future<void> ponerTema(String t) {
+    tema.value = t;
+    return base.ponerMeta('tema', t);
+  }
+
+  void tacto({bool fuerte = false}) {
+    if (vibrar) fuerte ? HapticFeedback.heavyImpact() : HapticFeedback.lightImpact();
+    if (sonar) SystemSound.play(SystemSoundType.click);
+  }
+}

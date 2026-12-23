@@ -1,0 +1,70 @@
+# Tatancho Trainer
+
+Entrenador de ajedrez para Android, al estilo Duolingo, hecho con las partidas de `Tatancho` en Lichess.
+Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
+
+## Qué hace
+
+- **Cuatro cursos a fondo con blancas:** Gambito Halloween, Chigorin (2.De2 contra la Francesa), Grand Prix y
+  Blackmar-Diemer. Cada día eliges uno, como un idioma, y avanzas por unidades: la entrada, el desarrollo, el
+  ataque y a fondo (hasta la jugada 15).
+- **Dos verdades por jugada:** cuánto rindes tú con ella y qué dice Stockfish en frío, con su riesgo
+  (sano, calculado, alto, extremo).
+- **Elo de rendimiento por línea:** histórico y últimas 30 partidas, por ritmo. «Actualizar desde Lichess» suma
+  las nuevas; solo dice que sube o baja si la diferencia supera el margen de error.
+- **Tres modos:** mejorar tus líneas, escuela de ídolos (Tal, Marshall, Morphy) y refutación.
+- **Rivales:** guarda los usuarios de Lichess que quieras, arma su árbol de 15 jugadas, busca sus puntos de
+  quiebre y juega contra su libro.
+- **Laboratorio (auto-evolución):** líneas nuevas armadas a mano, líneas dominadas que se alargan solas y
+  partidas recientes convertidas en lecciones.
+- **Repaso Leitner** (0, 1, 3, 7, 16 y 35 días), racha, XP y avance por apertura.
+
+Solo usan internet «Actualizar desde Lichess» y «agregar rival».
+
+## Por qué este stack
+
+| Pieza | Elección | Razón |
+|---|---|---|
+| App | Flutter | Un APK nativo; no depende de Play Services, así que sirve en GrapheneOS |
+| Tablero y reglas | chessground y dartchess | Son los de la app oficial de Lichess |
+| Motor | Stockfish 19 arm64 oficial | Va como `libstockfish.so` y se ejecuta desde la carpeta nativa, la única que Android permite |
+| Datos | SQLite (sqflite) | El mismo esquema en el PC y en el celular |
+| Pipeline | Python y python-chess | Lee PGN y habla UCI |
+
+## Carpetas
+
+```
+pipeline/   tatancho_pipeline.py, estilo.py, esquema.sql, tests/
+data/       PGN y caché de Stockfish (fuera de git)
+app/lib/    base, motor, evolucion, lichess, ajedrez, estilo y pantallas/
+app/assets/ tatancho.db (lo genera el pipeline) y version.txt
+```
+
+El esquema completo y comentado está en [pipeline/esquema.sql](pipeline/esquema.sql).
+
+## De los PGN al APK, en 4 pasos
+
+1. **Preparar.** Copia `.env.example` a `.env`, pon la ruta de Stockfish, crea `.venv` e instala
+   `chess python-dotenv pytest`. Deja tus partidas en `data/raw/tatancho_todas.pgn` y las de los ídolos en
+   `data/raw/maestros/{Tal,Marshall,Morphy}/`.
+2. **Generar las lecciones.** `python pipeline/tatancho_pipeline.py`. Si se corta, sigue donde iba.
+3. **Probar.** `python -m pytest pipeline/tests -q` y, dentro de `app/`, `flutter analyze` y `flutter test`.
+4. **Compilar.** Copia el Stockfish `android-armv8` oficial a
+   `app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so` y corre, dentro de `app/`,
+   `flutter build apk --release --target-platform android-arm64`.
+
+Para agregar otro curso: una fila en `RAMAS` (pipeline) y otra en `ramas` (`app/lib/ajedrez.dart`).
+
+La llave de publicación va en `app/android/keystore.properties`, fuera de git. Sin ella el APK se firma con la
+llave de depuración: sirve para probar, no para publicar.
+
+## Cómo se clasifica
+
+La pérdida se mide en puntos de probabilidad de victoria, no en peones: hasta 5 es sana y desde 10 es un error.
+En los cursos se compara cada jugada con la mejor **de su misma posición**: es buena si cede hasta 0,7. Así un
+gambito que parte en −2 conserva sus continuaciones, y la etiqueta de riesgo queda siempre visible.
+
+## Licencia
+
+GPL-3.0, porque incluye Stockfish, chessground y dartchess, que son GPL-3.0. Quien reciba el APK tiene derecho al
+código fuente. Las partidas de los ídolos vienen de pgnmentor.com.

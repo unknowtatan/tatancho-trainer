@@ -1,0 +1,138 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import '../motor.dart';
+import '../tema.dart';
+import 'analisis.dart';
+import 'inicio.dart' show conAvance;
+
+/// Trae las partidas nuevas y cuenta qué cambió.
+Future<void> actualizarLichess(BuildContext c) async {
+  final r = await conAvance(c, (a) => App.i.evolucion.sincronizar(App.i.api, avance: a));
+  if (r == null || !c.mounted) return;
+  aviso(c, r.$1 == 0 ? 'No hay partidas nuevas.' : '${r.$1} partidas nuevas y ${r.$2} lecciones con tus errores recientes. Tu Elo por línea ya está al día.');
+}
+
+class Laboratorio extends StatelessWidget {
+  const Laboratorio({super.key});
+
+  Future<void> _profundizar(BuildContext c) async {
+    final n = await conAvance(c, (a) => App.i.evolucion.profundizar(avance: a));
+    if (n == null || !c.mounted) return;
+    aviso(c, n == 0
+        ? 'Aún no hay líneas para alargar: lleva alguna a la caja 3 (tres aciertos en días distintos).'
+        : '$n ${n == 1 ? 'línea creció' : 'líneas crecieron'} una jugada más.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Tema.de(context);
+    return Column(children: [
+      _t(p, Icons.edit_road, p.acento, 'Crear una línea nueva',
+          'Mueve las piezas, Stockfish te sugiere la opción sana con más ataque y la guardas como lección.',
+          () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaAnalisis()))),
+      _t(p, Icons.south, p.violeta, 'Profundizar lo que dominas',
+          'Alarga tus líneas aprendidas con la respuesta que más te juegan y la mejor continuación de ataque.',
+          () => _profundizar(context)),
+      _t(p, Icons.cloud_download_outlined, p.azul, 'Actualizar desde Lichess',
+          'Baja de Lichess lo que jugaste desde la última vez, recalcula tu Elo en cada línea y convierte tus errores en lecciones.',
+          () => actualizarLichess(context)),
+      const SizedBox(height: 14),
+      const Txt('La app también crece sola: al terminar cada sesión alarga una línea que ya dominas.', t: 13, suave: true, centro: true),
+    ]);
+  }
+
+  Widget _t(Tema p, IconData i, Color c, String a, String b, VoidCallback f) => Tarjeta(
+        alTocar: f,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(i, color: c, size: 28), const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Txt(a, t: 17, fuerte: true), const SizedBox(height: 2), Txt(b, t: 14, suave: true)])),
+        ]),
+      );
+}
+
+class Ajustes extends StatefulWidget {
+  const Ajustes({super.key});
+  @override
+  State<Ajustes> createState() => _AjustesState();
+}
+
+class _AjustesState extends State<Ajustes> {
+  @override
+  Widget build(BuildContext context) {
+    final p = Tema.de(context);
+    final a = App.i;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Txt('Apariencia', t: 18, fuerte: true),
+          const SizedBox(height: 12),
+          Row(children: [
+            for (final (k, t, i) in const [
+              ('sistema', 'Sistema', Icons.contrast), ('claro', 'Blanco', Icons.light_mode_outlined), ('oscuro', 'Negro', Icons.dark_mode)
+            ]) ...[
+              if (k != 'sistema') const SizedBox(width: 10),
+              Expanded(child: _tema(p, k, t, i)),
+            ]
+          ]),
+        ]),
+      ),
+      Tarjeta(
+        child: Column(children: [
+          _interruptor('Vibración', a.vibrar, (v) => a.vibrar = v, 'vibrar'),
+          _interruptor('Sonido al mover', a.sonar, (v) => a.sonar = v, 'sonar'),
+        ]),
+      ),
+      Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Txt('Privacidad', t: 18, fuerte: true), const SizedBox(height: 6),
+          const Txt('Entrenas sin internet, sin cuenta y sin analítica. La red solo se usa cuando pides partidas a Lichess, y lo que baja se queda en el celular.', t: 14, suave: true),
+        ]),
+      ),
+      Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Txt('Acerca de', t: 18, fuerte: true), const SizedBox(height: 6),
+          const Txt('Tatancho Trainer, un proyecto de Jhonatan Gutiérrez. Software libre con licencia GPL-3.0. Incluye Stockfish y el tablero de Lichess, también GPL-3.0. No es una app oficial de Lichess ni de Stockfish.', t: 14, suave: true),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            Boton('tatancho.com', () => canalNativo.invokeMethod('abrirEnlace', 'https://tatancho.com'), principal: false),
+            Boton('Licencias', () => showLicensePage(context: context, applicationName: 'Tatancho Trainer'), principal: false),
+            Boton('Invítame un café', () => canalNativo.invokeMethod('abrirEnlace', 'https://tatancho.com/apoyar/'), principal: false),
+          ]),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _tema(Tema p, String k, String t, IconData i) {
+    final s = App.i.tema.value == k;
+    return Material(
+      color: s ? p.primario.withValues(alpha: .13) : p.tarjetaAlt,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: s ? BorderSide(color: p.primario, width: 2) : BorderSide.none),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () async {
+          await App.i.ponerTema(k);
+          if (mounted) setState(() {});
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(children: [Icon(i, color: s ? p.primario : p.suave), const SizedBox(height: 6), Txt(t, t: 14, fuerte: s, suave: !s)]),
+        ),
+      ),
+    );
+  }
+
+  Widget _interruptor(String t, bool v, void Function(bool) f, String clave) => Row(children: [
+        Expanded(child: Txt(t, t: 16)),
+        Switch(
+            value: v,
+            onChanged: (x) {
+              setState(() => f(x));
+              App.i.base.ponerMeta(clave, x ? '1' : '0');
+            }),
+      ]);
+}

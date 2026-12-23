@@ -1,0 +1,564 @@
+import 'dart:convert';
+import 'dart:isolate';
+import 'dart:math' as math;
+
+import 'package:crypto/crypto.dart';
+import 'package:dartchess/dartchess.dart';
+import 'package:sqflite/sqflite.dart';
+
+import 'ajedrez.dart';
+import 'base.dart';
+import 'estilo.dart';
+import 'lichess.dart';
+import 'motor.dart';
+
+typedef Avance = void Function(String texto, double? fraccion);
+
+/// Mismo identificador estable que ident() del pipeline.
+String ident(List<String> partes) =>
+    sha1.convert(utf8.encode(partes.join('|'))).toString().substring(0, 16);
+
+class _Conteo {
+  int n = 0;
+  double puntos = 0;
+  int victorias = 0;
+  String ref = '';
+  List<String> previas = const [];
+  String apertura = '';
+}
+
+typedef _Arbol = (Map<(String, String, bool), _Conteo>, Map<(String, String), _Conteo>);
+
+/// Lo que hace crecer la app sin computador: líneas nuevas, líneas más profundas, partidas recientes
+/// y rivales. Todo se analiza con el Stockfish del celular.
+class Evolucion {
+  Evolucion(this.base, this.motor);
+  final Base base;
+  final Motor motor;
+
+  // ------------------------------------------------------------------ piezas comunes
+
+  Future<String> _apertura(DatabaseExecutor t, String nombre) async {
+    final (slug, visible, nucleo) = familia(nombre);
+    await t.insert('openings', {'id': slug, 'name': visible, 'is_core': nucleo ? 1 : 0},
+        conflictAlgorithm: ConflictAlgorithm.ignore);
+    return slug;
+  }
+
+  /// Apertura conocida más profunda del camino; sirve para clasificar líneas nuevas.
+  Future<String> aperturaDe(List<String> jugadas) async {
+    var p = Chess.initial as Position;
+    final epds = [epdDe(p)];
+    for (final u in jugadas) {
+      p = jugar(p, u);
+      epds.add(epdDe(p));
+    }
+    final r = await base.db.rawQuery(
+        'SELECT epd, opening_id FROM positions WHERE opening_id IS NOT NULL AND epd IN '
+        '(${List.filled(epds.length, '?').join(',')})',
+        epds);
+    final mapa = {for (final f in r) f['epd']: f['opening_id'] as String};
+    return epds.reversed.map((e) => mapa[e]).firstWhere((o) => o != null, orElse: () => null) ?? 'otras';
+  }
+
+  Future<String> _guardarPosicion(
+      DatabaseExecutor t, Position p, int ply, String apertura, List<Linea> ls) async {
+    final epd = epdDe(p), id = ident(['pos', epd]);
+    await t.insert('openings', {'id': 'otras', 'name': 'Otras', 'is_core': 0},
+        conflictAlgorithm: ConflictAlgorithm.ignore);
+    await t.insert(
+        'positions',
+        {
+          'id': id, 'epd': epd, 'zobrist': '', 'side': p.turn == Side.white ? 'w' : 'b',
+          'ply': ply, 'opening_id': apertura,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore);
+    if (ls.isNotEmpty) {
+      await t.update('positions', {'engine': motor.nombre, 'depth': ls.first.profundidad},
+          where: 'id=? AND engine IS NULL', whereArgs: [id]);
+    }
+    for (final (i, l) in ls.indexed) {
+      await t.insert(
+          'engine_lines',
+          {
+            'position_id': id, 'rank': i + 1, 'uci': l.uci, 'cp': l.cp,
+            'attack': Rasgos.de(p, l.uci).indice, 'pv': l.pv,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    return id;
+  }
+
+  Future<bool> _guardarLeccion({
+    required Position p,
+    required List<String> previas,
+    required List<Linea> ls,
+    required String modo,
+    required String tipo,
+    required String fuente,
+    required String solucion,
+    required List<String> aceptadas,
+    required String explicacion,
+    required String apertura,
+    String? referencia,
+    String? jugada,
+    String? padre,
+    double prioridad = 60,
+    int frecuencia = 0,
+    double? rendimiento,
+  }) =>
+      base.db.transaction((t) async {
+        final pid = await _guardarPosicion(t, p, previas.length, apertura, ls);
+        final s = ls.firstWhere((l) => l.uci == solucion);
+        final j = ls.where((l) => l.uci == jugada).firstOrNull;
+        final n = await t.insert(
+            'lessons',
+            {
+              'id': ident([tipo, fuente, epdDe(p), jugada ?? solucion, if (tipo == 'rival') referencia!]),
+              'mode': modo, 'kind': tipo, 'source': fuente, 'master_ref': referencia,
+              'position_id': pid, 'opening_id': apertura, 'lead': previas.join(' '),
+              'played_uci': jugada, 'solution_uci': solucion, 'accepted': aceptadas.join(' '),
+              'engine_uci': ls.first.uci, 'cp_solution': s.cp, 'cp_played': j?.cp,
+              'win_loss': j == null ? null : perdida(ls, j),
+              'attack': Rasgos.de(p, solucion).indice, 'frequency': frecuencia, 'score': rendimiento,
+              'continuation': s.pv.split(' ').skip(1).take(4).join(' '),
+              'explanation': explicacion, 'priority': prioridad, 'parent_id': padre,
+              'created_by': 'app',
+            },
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+        return n > 0;
+      });
+
+  // ------------------------------------------------------------------ 1. línea nueva
+
+  /// Convierte una línea armada en el tablero en lecciones: una por cada jugada de [bando].
+  /// Devuelve cuántas creó y las jugadas que Stockfish considera un error.
+  Future<(int, List<String>)> guardarLinea(List<String> jugadas, Side bando, {Avance? avance}) async {
+    var p = Chess.initial as Position;
+    var creadas = 0;
+    final malas = <String>[];
+    final apertura = await aperturaDe(jugadas);
+    for (final (i, u) in jugadas.indexed) {
+      if (p.turn == bando && i >= 2) {
+        avance?.call('Analizando ${san(p, u)}', i / jugadas.length);
+        final ls = await motor.analizarCon(p.fen, u);
+        final l = ls.firstWhere((x) => x.uci == u), per = perdida(ls, l);
+        final mala = per >= alerta;
+        if (mala) malas.add(san(p, u));
+        final mejor = ls.first;
+        if (await _guardarLeccion(
+          p: p, previas: jugadas.sublist(0, i), ls: ls, modo: 'mejorar', tipo: 'propia',
+          fuente: 'tatancho', solucion: u, aceptadas: [u], jugada: u, apertura: apertura, prioridad: 100,
+          explicacion: '${san(p, u)} ${Rasgos.de(p, u).idea}. Línea que armaste tú '
+              '(${textoEval(l.cp)}).${mala ? ' Ojo: Stockfish prefiere ${san(p, mejor.uci)}, '
+                  '${textoEval(mejor.cp)}.' : ''}',
+        )) {
+          creadas++;
+        }
+      }
+      p = jugar(p, u);
+    }
+    return (creadas, malas);
+  }
+
+  // ------------------------------------------------------------------ 2. profundizar
+
+  /// Toma lecciones dominadas y agrega la jugada siguiente de la línea, más allá de la jugada 10.
+  Future<int> profundizar({int max = 5, int cajaMinima = 3, Avance? avance}) async {
+    final filas = await base.db.rawQuery(
+        "SELECT l.*, p.epd, s.box FROM lessons l JOIN positions p ON p.id=l.position_id "
+        "JOIN srs_progress s ON s.lesson_id=l.id WHERE l.active=1 AND s.deepened=0 AND s.box>=? "
+        "AND l.mode IN ('mejorar','idolos') ORDER BY s.box DESC, l.priority DESC LIMIT ?",
+        [cajaMinima, max]);
+    var creadas = 0;
+    for (final (i, f) in filas.indexed) {
+      avance?.call('Profundizando ${i + 1} de ${filas.length}', i / filas.length);
+      if (await _profundizarUna(Leccion(f))) creadas++;
+      await base.db.update('srs_progress', {'deepened': 1}, where: 'lesson_id=?', whereArgs: [f['id']]);
+    }
+    return creadas;
+  }
+
+  Future<bool> _profundizarUna(Leccion l) async {
+    final previas = [...l.previas, l.solucion];
+    var p = jugarTodas(previas);
+    if (p.isGameOver) return false;
+    // Responde lo que más te juegan de verdad; si no hay datos, lo mejor según Stockfish.
+    final real = await base.db.rawQuery(
+        "SELECT m.uci, m.n_games FROM moves m JOIN positions q ON q.id=m.position_id "
+        "WHERE q.epd=? AND m.source='rival' AND m.n_games>=3 ORDER BY m.n_games DESC LIMIT 1",
+        [epdDe(p)]);
+    final String respuesta;
+    if (real.isNotEmpty) {
+      respuesta = real.first['uci'] as String;
+    } else {
+      final r = await motor.analizar(p.fen, multipv: 1);
+      if (r.isEmpty) return false;
+      respuesta = r.first.uci;
+    }
+    final texto = 'Tras ${san(p, respuesta)}'
+        '${real.isNotEmpty ? ', lo que más te responden (${real.first['n_games']} veces)' : ''}: ';
+    previas.add(respuesta);
+    p = jugar(p, respuesta);
+    if (p.isGameOver) return false;
+    final ls = await motor.analizar(p.fen, ms: 1200);
+    if (ls.isEmpty) return false;
+    final e = eleccionDeAtaque(p, ls);
+    return _guardarLeccion(
+      p: p, previas: previas, ls: ls, modo: 'mejorar', tipo: 'profunda', fuente: 'tatancho',
+      solucion: e.uci, aceptadas: sanas(ls).map((x) => x.uci).toList(),
+      apertura: l.aperturaId ?? 'otras', padre: l.id, prioridad: 90,
+      explicacion: '$texto${san(p, e.uci)} ${Rasgos.de(p, e.uci).idea} (${textoEval(e.cp)}, Stockfish).',
+    );
+  }
+
+  // ------------------------------------------------------------------ 3. partidas recientes
+
+  /// Trae tus partidas nuevas y convierte en lecciones los errores de apertura que más repites.
+  Future<(int, int)> sincronizar(Lichess api, {Avance? avance}) async {
+    final yo = await base.meta('lichess_user') ?? 'Tatancho';
+    final ultima = await base.meta('last_game_utc');
+    final desde = ultima == null || ultima.trim().isEmpty
+        ? null
+        : DateTime.tryParse('${ultima.replaceAll('.', '-').replaceFirst(' ', 'T')}Z');
+    avance?.call('Buscando partidas nuevas de $yo', null);
+    // Sin tope práctico: con uno bajo, tras una pausa larga se perderían las partidas más viejas.
+    final todas = await api.partidas(yo, desde: desde, max: 10000, cortas: true,
+        avance: (n) => avance?.call('$n partidas nuevas', null));
+    return incorporar(todas, yo, avance: avance);
+  }
+
+  /// Suma partidas ya descargadas: árbol, Elo por curso y lecciones con los errores recientes.
+  Future<(int, int)> incorporar(List<PartidaLichess> todas, String yo, {Avance? avance}) async {
+    if (todas.isEmpty) return (0, 0);
+    final ps = todas.where((p) => !p.corta).toList();
+    final conteo = (await _contarAparte(ps, yo)).$1;
+    await base.db.transaction((t) async {
+      for (final e in conteo.entries) {
+        final (epd, uci, propia) = e.key;
+        final c = e.value;
+        final p = posDeEpd(epd);
+        final pid = await _guardarPosicion(
+            t, p, c.previas.length, await _apertura(t, c.apertura), const []);
+        await t.rawInsert(
+            'INSERT INTO moves(position_id,source,uci,n_wins,n_games,score,game_ref) VALUES (?,?,?,?,?,?,?) '
+            'ON CONFLICT(position_id,source,uci) DO UPDATE SET '
+            'score=(COALESCE(score,0)*n_games+excluded.score*excluded.n_games)/(n_games+excluded.n_games),'
+            'n_wins=n_wins+excluded.n_wins, n_games=n_games+excluded.n_games',
+            [pid, propia ? 'tatancho' : 'rival', uci, c.victorias, c.n, c.puntos / c.n, c.ref]);
+      }
+      for (final g in todas.where((g) => g.esBlancas(yo) && g.ritmo.isNotEmpty)) {
+        if (g.eloBlancas == null || g.eloNegras == null) continue;
+        for (final r in ramas) {
+          if (!r.contiene(_ucis(g.sans, r.hasta + 3))) continue;
+          await t.insert(
+              'course_games',
+              {
+                'game_id': g.id, 'course': r.slug, 'played_utc': _utc(g.fecha), 'speed': g.ritmo,
+                'my_elo': g.eloBlancas, 'rival_elo': g.eloNegras, 'points': g.puntos(yo),
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+          break;
+        }
+      }
+      final f = _utc(todas.map((p) => p.fecha).reduce((a, b) => a.isAfter(b) ? a : b));
+      await Base.ponerMetaEn(t, 'last_game_utc', f);
+    });
+    // Se examinan las decisiones más repetidas; analizar todo tomaría demasiado en el celular.
+    final mias = conteo.entries.where((e) => e.key.$3 && e.value.previas.length >= 4).toList()
+      ..sort((a, b) => b.value.n.compareTo(a.value.n));
+    var creadas = 0;
+    final revisar = mias.take(30).toList();
+    for (final (i, e) in revisar.indexed) {
+      avance?.call('Revisando tus jugadas', i / revisar.length);
+      final (epd, uci, _) = e.key;
+      final ya = await base.db.rawQuery(
+          'SELECT 1 FROM lessons l JOIN positions p ON p.id=l.position_id WHERE p.epd=? AND l.played_uci=? LIMIT 1',
+          [epd, uci]);
+      if (ya.isNotEmpty) continue;
+      final p = posDeEpd(epd);
+      final ls = await motor.analizarCon(p.fen, uci, ms: 400);
+      final l = ls.firstWhere((x) => x.uci == uci);
+      if (perdida(ls, l) < alerta) continue;
+      final s = eleccionDeAtaque(p, ls), c = e.value;
+      if (await _guardarLeccion(
+        p: p, previas: c.previas, ls: ls, modo: 'mejorar', tipo: 'alerta', fuente: 'tatancho',
+        referencia: c.ref, solucion: s.uci, jugada: uci, aceptadas: sanas(ls).map((x) => x.uci).toList(),
+        apertura: await aperturaDe(c.previas), prioridad: 110, frecuencia: c.n, rendimiento: c.puntos / c.n,
+        explicacion: '${san(p, s.uci)} ${Rasgos.de(p, s.uci).idea} (${textoEval(s.cp)}, Stockfish). '
+            'En tus partidas recientes jugaste ${san(p, uci)} ${c.n == 1 ? 'una vez' : '${c.n} veces'}: '
+            'queda en ${textoEval(l.cp)}.',
+      )) {
+        creadas++;
+      }
+    }
+    return (todas.length, creadas);
+  }
+
+  // Estático a propósito: un cierre dentro del método arrastraría el motor, que no cruza de hilo.
+  static Future<_Arbol> _contarAparte(List<PartidaLichess> ps, String u) =>
+      Isolate.run(() => _contar(ps, u));
+
+  static String _utc(DateTime d) {
+    final f = d.toUtc().toIso8601String();
+    return '${f.substring(0, 10).replaceAll('-', '.')} ${f.substring(11, 19)}';
+  }
+
+  static List<String> _ucis(List<String> sans, int n) {
+    Position p = Chess.initial;
+    final out = <String>[];
+    for (final s in sans.take(n)) {
+      final m = p.parseSan(s);
+      if (m == null) break;
+      out.add(uciDe(p, m));
+      p = p.playUnchecked(m);
+    }
+    return out;
+  }
+
+  /// Suma qué se jugó en las primeras [plies] medias jugadas. Llave: (posición, jugada, ¿la hizo [u]?).
+  static _Arbol _contar(
+      List<PartidaLichess> ps, String u, {int plies = 20}) {
+    final jugadas = <(String, String, bool), _Conteo>{};
+    final aperturas = <(String, String), _Conteo>{};
+    for (final g in ps) {
+      final blancas = g.esBlancas(u), pts = g.puntos(u);
+      final a = aperturas.putIfAbsent((familia(g.apertura).$2, blancas ? 'w' : 'b'), _Conteo.new);
+      a.n++;
+      a.puntos += pts;
+      Position p = Chess.initial;
+      final previas = <String>[];
+      for (final s in g.sans.take(plies)) {
+        final m = p.parseSan(s);
+        if (m == null) break;
+        final uci = uciDe(p, m);
+        final c = jugadas.putIfAbsent((epdDe(p), uci, (p.turn == Side.white) == blancas), _Conteo.new);
+        if (c.n == 0) {
+          c.previas = [...previas];
+          c.apertura = g.apertura;
+        }
+        c.n++;
+        c.puntos += pts;
+        if (pts == 1) c.victorias++;
+        c.ref = 'https://lichess.org/${g.id}';
+        previas.add(uci);
+        p = p.playUnchecked(m);
+      }
+    }
+    return (jugadas, aperturas);
+  }
+
+  // ------------------------------------------------------------------ 4. rivales
+
+  static const pliesRival = 30; // 15 jugadas de cada lado
+
+  /// Baja las [max] partidas más recientes del rival y arma su árbol de 15 jugadas.
+  Future<String> agregarRival(Lichess api, String texto, {int max = 1000, Avance? avance}) async {
+    final u = Lichess.usuarioDe(texto);
+    avance?.call('Buscando a $u', null);
+    final d = await api.usuario(u);
+    if (d['disabled'] == true) throw ErrorLichess('La cuenta $u está cerrada en Lichess.');
+    final nombre = d['username'] as String;
+    // La fuerza se toma del ritmo que más juega.
+    var ritmo = '', rating = 1500, mas = -1;
+    for (final k in ['bullet', 'blitz', 'rapid', 'classical']) {
+      final f = (d['perfs'] as Map?)?[k] as Map?;
+      if (f != null && (f['games'] as int) > mas) {
+        mas = f['games'] as int;
+        rating = f['rating'] as int;
+        ritmo = k;
+      }
+    }
+    final ps = await api.partidas(nombre,
+        max: max,
+        avance: (n) => avance?.call('$n partidas de $nombre', math.min(1, n / max)));
+    if (ps.isEmpty) throw ErrorLichess('$nombre no tiene partidas estándar que se puedan usar.');
+    avance?.call('Armando el árbol de ${ps.length} partidas', null);
+    final arbol = await _arbol(ps, nombre);
+    (double, double)? h2h;
+    try {
+      h2h = await api.historial(await base.meta('lichess_user') ?? 'Tatancho', nombre);
+    } on ErrorLichess {
+      h2h = null; // sin historial el módulo funciona igual
+    }
+    await base.db.transaction((t) async {
+      final fila = {
+        'username': nombre, 'rating': rating, 'speed': ritmo, 'h2h_me': h2h?.$1, 'h2h_rival': h2h?.$2,
+        'fetched_ms': DateTime.now().millisecondsSinceEpoch,
+      };
+      // Actualizar y no reemplazar: así no se pierden las otras cuentas que ya le sumaste.
+      if (await t.update('rivals', fila, where: 'username=?', whereArgs: [nombre]) == 0) {
+        await t.insert('rivals', fila);
+      }
+      await _guardarCuenta(t, nombre, nombre, ps.length, arbol, 'lichess');
+    });
+    return nombre;
+  }
+
+  /// Suma a [rival] las partidas de otra cuenta suya desde un PGN. Sirve para cuentas cerradas, que
+  /// Lichess ya no entrega. Devuelve cuántas partidas encontró.
+  Future<int> sumarPgn(String rival, String cuenta, String pgn) async {
+    final u = Lichess.usuarioDe(cuenta), clave = u.toLowerCase();
+    final ps = <PartidaLichess>[];
+    for (final g in PgnGame.parseMultiGamePgn(pgn)) {
+      final h = g.headers;
+      final b = h['White'] ?? '', n = h['Black'] ?? '', r = h['Result'];
+      if (b.toLowerCase() != clave && n.toLowerCase() != clave) continue;
+      if ((h['Variant'] ?? 'Standard') != 'Standard' || h.containsKey('FEN')) continue;
+      if (r != '1-0' && r != '0-1' && r != '1/2-1/2') continue;
+      ps.add(PartidaLichess(h['GameId'] ?? '', b, n, g.moves.mainline().map((m) => m.san).toList(),
+          h['Opening'] ?? '', r == '1-0' ? 'white' : (r == '0-1' ? 'black' : null), DateTime.now()));
+    }
+    if (ps.isEmpty) throw ErrorLichess('El archivo no tiene partidas de $u.');
+    final arbol = await _arbol(ps, u);
+    await base.db.transaction((t) => _guardarCuenta(t, rival, u, ps.length, arbol, 'pgn'));
+    return ps.length;
+  }
+
+  /// En otro hilo: miles de partidas congelarían la pantalla varios segundos.
+  static Future<_Arbol> _arbol(List<PartidaLichess> ps, String u) => Isolate.run(() {
+        final r = _contar(ps, u, plies: pliesRival);
+        // Con muchas partidas, lo que pasó una sola vez pasada la jugada 7 no es un hábito: es ruido
+        // y llenaría la base.
+        if (ps.length > 1500) r.$1.removeWhere((_, c) => c.n == 1 && c.previas.length >= 14);
+        return r;
+      });
+
+  Future<void> _guardarCuenta(
+      DatabaseExecutor t, String rival, String cuenta, int partidas, _Arbol arbol, String origen) async {
+    final (jugadas, aperturas) = arbol;
+    await t.delete('rival_accounts', where: 'username=? AND account=?', whereArgs: [rival, cuenta]);
+    await t.insert('rival_accounts',
+        {'username': rival, 'account': cuenta, 'origin': origen, 'n_games': partidas});
+    final lote = t.batch();
+    for (final e in jugadas.entries) {
+      lote.insert('rival_moves', {
+        'username': rival, 'account': cuenta, 'epd': e.key.$1, 'uci': e.key.$2, 'mine': e.key.$3 ? 1 : 0,
+        'n': e.value.n, 'points': e.value.puntos, 'lead': e.value.previas.join(' '),
+      });
+    }
+    for (final e in aperturas.entries) {
+      lote.insert('rival_openings', {
+        'username': rival, 'account': cuenta, 'opening': e.key.$1, 'color': e.key.$2,
+        'n': e.value.n, 'points': e.value.puntos,
+      });
+    }
+    await lote.commit(noResult: true);
+  }
+
+  /// Elige los puntos de quiebre del rival: posiciones que repite y donde rinde menos de lo normal.
+  ///
+  /// El rendimiento se ajusta como si cada posición tuviera 10 partidas más con su promedio. Así un
+  /// 0 de 3 no parece una debilidad, y un 35 % en 40 partidas sí. Máximo 3 por línea.
+  Future<List<Map<String, Object?>>> puntosDeQuiebre(String u, {int max = 45}) async {
+    final filas = await base.db.rawQuery(
+        'SELECT epd, uci, MIN(lead) lead, SUM(n) n, SUM(points) points FROM rival_moves '
+        'WHERE username=? AND mine=1 AND length(lead)>=14 GROUP BY epd, uci HAVING SUM(n)>=2', [u]);
+    final t = (await base.db.rawQuery(
+        'SELECT SUM(n) n, SUM(points) p FROM rival_openings WHERE username=?', [u])).first;
+    if (filas.isEmpty || t['n'] == null) return const [];
+    final total = t['n'] as int, media = (t['p'] as num) / total;
+    // Con más partidas se exige más repetición, para que sea un hábito y no una casualidad.
+    final minimo = math.max(2, total ~/ 400);
+    double peso(Map<String, Object?> f) {
+      final n = f['n'] as int;
+      final ajustado = ((f['points'] as num) + 10 * media) / (n + 10);
+      return math.sqrt(n) * (1 + 12 * math.max(0, media - ajustado));
+    }
+
+    final orden = filas.where((f) => (f['n'] as int) >= minimo).toList()
+      ..sort((a, b) => peso(b).compareTo(peso(a)));
+    final porLinea = <String, int>{};
+    return orden
+        .where((f) {
+          final linea = partir(f['lead'] as String).take(6).join(' ');
+          return (porLinea[linea] = (porLinea[linea] ?? 0) + 1) <= 3;
+        })
+        .take(max)
+        .map((f) => {
+              ...f,
+              'debil': (f['n'] as int) >= 10 &&
+                  ((f['points'] as num) + 10 * media) / ((f['n'] as int) + 10) < media - .05,
+            })
+        .toList();
+  }
+
+  /// Quién jugó ya en esta posición exacta: primero los ídolos, después tú.
+  Future<Map<String, String>> _precedentes(Position p) async => {
+        for (final f in (await base.db.rawQuery(
+            'SELECT m.uci, m.source FROM moves m JOIN positions q ON q.id=m.position_id WHERE q.epd=? '
+            "AND (m.source IN ('tal','marshall','morphy') OR (m.source='tatancho' AND m.n_wins>=2 AND m.score>=0.5)) "
+            "ORDER BY m.source='tatancho' DESC, m.n_wins", [epdDe(p)])))
+          f['uci'] as String: f['source'] as String
+      };
+
+  /// Convierte los puntos de quiebre en lecciones: castigar un error repetido, o entrar donde sufre.
+  Future<int> prepararContra(String u, {Avance? avance}) async {
+    final puntos = await puntosDeQuiebre(u);
+    var creadas = 0;
+    for (final (i, f) in puntos.indexed) {
+      avance?.call('Buscando los puntos de quiebre de $u', i / puntos.length);
+      final antes = posDeEpd(f['epd'] as String);
+      final suya = f['uci'] as String, n = f['n'] as int;
+      final l0 = await motor.analizarCon(antes.fen, suya, ms: 300);
+      final cede = perdida(l0, l0.firstWhere((x) => x.uci == suya));
+      final error = cede >= 7, debil = f['debil'] as bool;
+      if (!error && !debil) continue;
+      final p = jugar(antes, suya);
+      if (p.isGameOver) continue;
+      final ls = await motor.analizar(p.fen);
+      if (ls.isEmpty) continue;
+      // Si un ídolo o tú ya jugaron aquí algo sano, esa es la respuesta; si no, la de más ataque.
+      final buenas = sanas(ls), antecedentes = await _precedentes(p);
+      final conocida = buenas.where((x) => antecedentes[x.uci] != null).toList()
+        ..sort((a, b) => (antecedentes[a.uci] == 'tatancho' ? 1 : 0) - (antecedentes[b.uci] == 'tatancho' ? 1 : 0));
+      final s = conocida.firstOrNull ?? eleccionDeAtaque(p, ls);
+      final quien = antecedentes[s.uci];
+      final previas = [...partir(f['lead'] as String), suya];
+      final rinde = (100 * (f['points'] as num) / n).round();
+      if (await _guardarLeccion(
+        p: p, previas: previas, ls: ls, modo: 'rival', tipo: 'rival', fuente: 'rival', referencia: u,
+        solucion: s.uci, aceptadas: buenas.map((x) => x.uci).toList(),
+        apertura: await aperturaDe(previas), prioridad: 40 + math.sqrt(n) * 5 + cede + (debil ? 15 : 0),
+        frecuencia: n,
+        explicacion: '${san(p, s.uci)} ${Rasgos.de(p, s.uci).idea} (${textoEval(s.cp)}, Stockfish). '
+            '${quien == null ? '' : quien == 'tatancho' ? 'Ya la has ganado tú. ' : 'La jugó ${_autor[quien]}. '}'
+            '$u llega aquí con ${san(antes, suya)}: $n veces y rinde $rinde%.',
+      )) {
+        creadas++;
+      }
+    }
+    return creadas;
+  }
+
+  static const _autor = {'tal': 'Tal', 'marshall': 'Marshall', 'morphy': 'Morphy'};
+
+  /// Rival de práctica en una línea maestra: contesta como te contestan de verdad, con las mismas
+  /// frecuencias. Fuera de tus partidas sigue Stockfish al nivel pedido.
+  Future<(String, int)> jugadaDeRama(int elo, Position p, math.Random azar) async {
+    final libro = (await base.arbolPropio(epdDe(p), mio: false)).where((f) => (f['n'] as int) >= 2).toList();
+    final total = libro.fold(0, (s, f) => s + (f['n'] as int));
+    if (total > 0) {
+      var k = azar.nextInt(total);
+      for (final f in libro) {
+        k -= f['n'] as int;
+        if (k < 0) return (f['uci'] as String, total);
+      }
+    }
+    return (await motor.jugadaConElo(p.fen, elo), 0);
+  }
+
+  /// Jugada del bot: su libro real mientras exista; después, Stockfish a su nivel.
+  Future<(String, int)> jugadaDelRival(String u, int elo, Position p, math.Random azar) async {
+    final libro = await base.libroRival(u, epdDe(p));
+    final total = libro.fold(0, (s, f) => s + (f['n'] as int));
+    if (total > 0) {
+      var k = azar.nextInt(total);
+      for (final f in libro) {
+        k -= f['n'] as int;
+        if (k < 0) return (f['uci'] as String, total);
+      }
+    }
+    return (await motor.jugadaConElo(p.fen, elo), 0);
+  }
+}

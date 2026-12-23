@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+data/raw/
+data/cache_motor.sqlite*
+*.apk
+app/android/app/src/main/jniLibs/
+
+data/salida/
+app/android/keystore.properties
+*.jks
+*.keystore
+app/android/build/
