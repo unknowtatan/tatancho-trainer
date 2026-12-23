@@ -275,7 +275,7 @@ class Evolucion {
       final ya = await base.db.rawQuery(
           'SELECT 1 FROM lessons l JOIN positions p ON p.id=l.position_id WHERE p.epd=? AND l.played_uci=? LIMIT 1',
           [epd, uci]);
-      if (ya.isNotEmpty) continue;
+      if (ya.isNotEmpty || cursoDe(e.value.previas, uci) != null) continue;
       final p = posDeEpd(epd);
       final ls = await motor.analizarCon(p.fen, uci, ms: 400);
       final l = ls.firstWhere((x) => x.uci == uci);

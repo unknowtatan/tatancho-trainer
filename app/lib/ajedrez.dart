@@ -176,6 +176,19 @@ class Rama {
   }
 }
 
+/// ¿Esta jugada es la que define uno de tus cursos? Nunca se trata como error: jugarla es una
+/// decisión tuya. El riesgo se muestra, pero la app no te manda a jugar otra cosa.
+/// Solo vale en la posición donde nace el curso: la misma jugada en otro momento sí puede ser mala.
+Rama? cursoDe(List<String> previas, String uci) {
+  final epd = epdDe(jugarTodas(previas));
+  bool en(List<String> camino) => epd == epdDe(jugarTodas(camino));
+  for (final r in ramas) {
+    if (uci == r.puertaJugada && en(r.puerta)) return r;
+    if (uci == r.firma && r.inicio.last == uci && en(r.inicio.sublist(0, r.inicio.length - 1))) return r;
+  }
+  return null;
+}
+
 /// Unidades de un curso, por profundidad: (nombre, media jugada inicial, final).
 const unidades = [
   ('La entrada', 0, 9), ('El desarrollo', 10, 15), ('El ataque', 16, 21), ('A fondo', 22, 99),

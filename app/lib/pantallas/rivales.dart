@@ -272,7 +272,7 @@ class _PantallaRivalState extends State<PantallaRival> {
             Cifra(h == null ? '–' : '${_puntos(h)}–${_puntos(r!['h2h_rival'] as double)}', '')]))),
         ]),
         Padding(padding: const EdgeInsets.only(top: 10), child: Txt('Árbol con ${r!['n_games']} partidas · ${r!['cuentas']}', t: 13, suave: true)),
-        _accion(p, Icons.sports_esports, p.acento, 'Jugar contra su estilo', 'El bot repite sus jugadas reales. Al salir de su libro sigue Stockfish limitado a su nivel.', _jugar),
+        _accion(p, Icons.sports_esports, p.acento, 'Simular partida', 'Responde con sus jugadas reales y te avisa en qué momento sigue Stockfish a su nivel.', _jugar),
         _accion(p, Icons.gpp_bad_outlined, p.rojo, 'Puntos de quiebre', (r!['lecciones'] as int) > 0
             ? '${r!['lecciones']} lecciones listas: errores que repite y posiciones donde sufre.'
             : 'Stockfish busca los errores que repite y las posiciones donde rinde menos.', _castigar),
@@ -455,6 +455,8 @@ class _PantallaPartidaState extends State<PantallaPartida> {
   final _azar = math.Random();
   String _estado = '';
   var _turno = 0;
+  // Por cada jugada del bot (índice en _js): cuántas partidas la respaldan; 0 = la eligió Stockfish.
+  final _origen = <int, int>{};
 
   PlayerSide get _mio => widget.yo == Side.white ? PlayerSide.white : PlayerSide.black;
   bool get _miTurno => _t.pos.turn == widget.yo;
@@ -503,13 +505,10 @@ class _PantallaPartidaState extends State<PantallaPartida> {
       ]);
       if (yo != _turno || !mounted) return;
       final (u, n) = r.first;
+      _origen[_js.length] = n;
       _poner(u);
       if (_t.pos.isGameOver) return _terminar();
-      setState(() => _estado = n > 0
-          ? widget.rama != null
-              ? 'Así te responden: $n ${n == 1 ? 'partida' : 'partidas'} tuyas pasaron por aquí.'
-              : 'Jugada de su libro: $n ${n == 1 ? 'partida' : 'partidas'} suyas pasaron por aquí.'
-          : 'Fuera del libro: juega Stockfish limitado a ${widget.elo.clamp(1320, 3190)}.');
+      setState(() => _estado = 'Tu turno.');
     } catch (e) {
       if (mounted) setState(() => _estado = 'El bot no respondió: $e');
     }
@@ -524,12 +523,43 @@ class _PantallaPartidaState extends State<PantallaPartida> {
     _turno++;
     _js.removeLast();
     if (_js.isNotEmpty && (_js.length.isEven) != (widget.yo == Side.white)) _js.removeLast();
+    _origen.removeWhere((i, _) => i >= _js.length);
     _t.poner(jugarTodas(_js), ultima: _js.lastOrNull, quien: _mio);
     if (_miTurno) {
       setState(() => _estado = 'Tu turno.');
     } else {
       _responder();
     }
+  }
+
+  /// Quién mueve las piezas de enfrente: el libro real o Stockfish, y desde cuándo.
+  Widget _procedencia(BuildContext c) {
+    final p = Tema.de(c), libro = widget.rama == null ? 'Libro de ${widget.rival}' : 'Así te responden';
+    final claves = _origen.keys.toList()..sort();
+    final n = _origen[claves.last]!, reales = _origen.values.where((x) => x > 0).length;
+    // Primera jugada de la racha final de Stockfish: por transposición se puede volver al libro.
+    var desde = claves.last;
+    for (final k in claves.reversed) {
+      if (_origen[k]! > 0) break;
+      desde = k;
+    }
+    return Tarjeta(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(n > 0 ? Icons.menu_book : Icons.memory, color: n > 0 ? p.acento : p.ambar),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Txt(n > 0 ? '$libro · $n ${n == 1 ? 'partida' : 'partidas'}'
+                : 'Stockfish ${widget.elo.clamp(1320, 3190)} desde la jugada ${desde ~/ 2 + 1}',
+                fuerte: true, color: n > 0 ? p.acento : p.ambar),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Barra(reales / _origen.length, color: p.acento),
+        const SizedBox(height: 4),
+        Txt('$reales de ${_origen.length} respuestas salieron de partidas reales', t: 12, suave: true),
+      ]),
+    );
   }
 
   @override
@@ -541,6 +571,7 @@ class _PantallaPartidaState extends State<PantallaPartida> {
               child: AspectRatio(aspectRatio: 1, child: Tablero(_t, lado: widget.yo, alJugar: _jugar))),
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 10), children: [
+              if (_origen.isNotEmpty) _procedencia(context),
               Txt(_estado, fuerte: true),
               const SizedBox(height: 8),
               Txt(lineaSan(Chess.initial, _js), t: 14, suave: true),

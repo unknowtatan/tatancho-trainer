@@ -143,6 +143,10 @@ class _PantallaLeccionState extends State<PantallaLeccion> {
       }
     }
     final x = ls.firstWhere((x) => x.uci == uci), per = perdida(ls, x);
+    final curso = l.modo == 'refutacion' ? null : cursoDe(l.previas, uci);
+    if (curso != null) {
+      return (true, '$nombre es tu ${curso.nombre}: riesgo ${riesgo(x.cp)} (${textoEval(x.cp)}). Aquí la lección pide otra jugada.');
+    }
     if (per <= 3 || (l.tipo == 'idolo' && per <= sana)) {
       return (
         true,

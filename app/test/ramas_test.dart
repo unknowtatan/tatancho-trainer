@@ -20,6 +20,23 @@ void main() {
     expect(rama('blackmar-diemer').contiene(partir('e2e4 d7d5 d2d4 d5e4 b1c3 g8f6 f2f3')), isTrue);
   });
 
+  test('la jugada que define un curso nunca se corrige', () async {
+    expect(cursoDe(partir('e2e4 e7e5 g1f3 b8c6 b1c3 g8f6'), 'f3e5')?.slug, 'halloween');
+    expect(cursoDe(partir('e2e4 e7e6'), 'd1e2')?.slug, 'chigorin');
+    expect(cursoDe(partir('e2e4 c7c5'), 'f2f4')?.slug, 'grand-prix');
+    expect(cursoDe(partir('d2d4 d7d5'), 'e2e4')?.slug, 'blackmar-diemer');
+    expect(cursoDe(partir('d2d4 d7d5 e2e4 d5e4 b1c3 g8f6'), 'f2f3')?.slug, 'blackmar-diemer');
+    expect(cursoDe(partir('e2e4 e7e5 g1f3 b8c6'), 'f3e5'), isNull);
+    // Tampoco en la base: ninguna lección tuya activa la rechaza.
+    final b = await baseDePrueba();
+    for (final l in await b.db.rawQuery("SELECT * FROM lessons WHERE active=1 AND source='tatancho' AND mode='mejorar'")) {
+      final u = l['played_uci'] as String?;
+      if (u == null || cursoDe(partir(l['lead'] as String), u) == null) continue;
+      expect(partir(l['accepted'] as String), contains(u), reason: '${l['explanation']}');
+    }
+    await b.db.close();
+  });
+
   test('cada curso tiene material, avanza por unidades y muestra el riesgo', () async {
     final b = await baseDePrueba();
     for (final r in ramas) {
