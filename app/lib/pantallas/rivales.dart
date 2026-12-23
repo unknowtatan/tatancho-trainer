@@ -404,7 +404,7 @@ class _PantallaArbolState extends State<PantallaArbol> {
           child: ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 10), children: [
             Txt(_js.isEmpty ? 'Toca una jugada para avanzar.' : lineaSan(Chess.initial, _js), t: 14, suave: _js.isEmpty),
             const SizedBox(height: 8),
-            Txt(total == 0 ? 'Sin partidas suyas en esta posición.' : '${_suyo ? 'Lo que juega él' : 'Lo que le juegan'} · $total partidas', fuerte: true),
+            Txt(total == 0 ? 'Sin partidas suyas en esta posición.' : '${_suyo ? 'Lo que juega ${widget.rival}' : 'Lo que le juegan'} · $total partidas', fuerte: true),
             for (final x in _op)
               InkWell(
                 onTap: () => _jugar(x['uci'] as String),
@@ -414,7 +414,7 @@ class _PantallaArbolState extends State<PantallaArbol> {
                     SizedBox(width: 62, child: Txt(san(_t.pos, x['uci'] as String), t: 16, fuerte: true)),
                     Expanded(child: Barra((x['n'] as int) / total, color: _suyo ? p.azul : p.acento)),
                     SizedBox(width: 52, child: Txt('  ${x['n']}', t: 13, suave: true)),
-                    Etiqueta('él ${_pct(x['points'] as num, x['n'] as int)}',
+                    Etiqueta('rinde ${_pct(x['points'] as num, x['n'] as int)}',
                         (x['n'] as int) >= 5 && (x['points'] as num) / (x['n'] as int) < .45 ? p.rojo : p.suave),
                   ]),
                 ),
