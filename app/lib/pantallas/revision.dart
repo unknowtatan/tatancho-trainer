@@ -271,7 +271,8 @@ class _PantallaRevisionState extends State<PantallaRevision> {
             ),
             Etiqueta(r.clase.nombre, colorDe(r.clase, p)),
           ]),
-          for (final s in r.texto) Padding(padding: const EdgeInsets.only(top: 8), child: Txt(s)),
+          // Al ver la mejor jugada solo queda lo suyo, para que los botones no salgan de la pantalla.
+          for (final s in r.texto.where((s) => !_verMejor || s.startsWith('Mejor era'))) Padding(padding: const EdgeInsets.only(top: 8), child: Txt(s)),
           if (_verMejor) ...[
             const SizedBox(height: 8),
             Txt('Línea de Stockfish: ${lineaSan(r.antes, r.lineaMejor.take(6))}', color: p.acento),

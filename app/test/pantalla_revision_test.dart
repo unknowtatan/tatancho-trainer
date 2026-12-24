@@ -58,6 +58,8 @@ void main() {
     await t.tap(ver);
     await t.pumpAndSettle();
     expect(find.textContaining('Línea de Stockfish'), findsOneWidget);
+    expect(find.textContaining('pierdes'), findsNothing);
+    expect(find.text('Volver a la partida').hitTestable(), findsOneWidget);
     await capturar('r3');
     // Hacia atrás hasta el gambito.
     for (var i = 0; i < 6; i++) {

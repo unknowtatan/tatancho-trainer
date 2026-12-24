@@ -29,6 +29,8 @@ void main() {
     expect(Partida.idDeEnlace('https://lichess.org/AbCd1234'), 'AbCd1234');
     expect(Partida.idDeEnlace('https://lichess.org/AbCd1234/black#12'), 'AbCd1234');
     expect(Partida.idDeEnlace('https://lichess.org/AbCd1234WxYz'), 'AbCd1234');
+    expect(Partida.idDeEnlace('https://lichess.org/game/AbCd1234WxYz'), 'AbCd1234');
+    expect(Partida.idDeEnlace('https://lichess.org/game/export/AbCd1234'), 'AbCd1234');
     expect(Partida.idDeEnlace('https://lichess.org/training'), isNull);
     expect(Partida.idDeEnlace('1. e4 e5'), isNull);
   });
@@ -60,6 +62,14 @@ void main() {
     expect(r[4].texto.join(' '), allOf(matches(RegExp('Tras [fh]xg6, pierdes')), contains('una dama')));
     expect(r[5].clase, Clase.grave);
     expect(r[5].texto.join(' '), matches(RegExp('Mejor era [fh]xg6: captura la dama de g6')));
+  });
+
+  test('dejar escapar un mate es un error aunque sigas ganando', () async {
+    final r = await leer('1. e4 e5 2. Nf3 Nc6 3. Nc3 Bc5 4. Nxe5 Bxf2+ 5. Kxf2 Nxe5 6. d4 Ng6 7. Bc4 Nf6 8. Rf1 O-O 9. Kg1 d6 '
+        '10. Bg5 h6 11. Bxf6 gxf6 12. Qh5 Kg7 13. Nd5 Be6 14. Bd3 Bxd5 15. exd5 Qe7 16. Rf3 Rae8 17. Rg3 Rg8 18. Bxg6 fxg6 '
+        '19. Rxg6+ Kf8 20. Qxh6+ Rg7 21. Rxf6+', Side.white);
+    expect(r.last.clase, Clase.error);
+    expect(r.last.texto.join(' '), allOf(contains('Había mate en 2'), contains('Mejor era Dh8+')));
   });
 
   test('tu gambito no es un error, pero muestra el riesgo', () async {

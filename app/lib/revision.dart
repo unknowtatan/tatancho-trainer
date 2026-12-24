@@ -52,7 +52,7 @@ class Partida {
     return out;
   }
 
-  static final _enlace = RegExp(r'lichess\.org/(?:game/export/)?([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:/(white|black))?/?(?:[?#]\S*)?$');
+  static final _enlace = RegExp(r'lichess\.org/(?:game/(?:export/)?)?([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:/(white|black))?/?(?:[?#]\S*)?$');
 
   /// Identificador de la partida si el texto es un enlace de Lichess.
   static String? idDeEnlace(String t) {
@@ -231,7 +231,7 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     var linea = [u, if (siguientes.isNotEmpty) ...siguientes.first.pv.split(' ')];
     var cede = u == mejor.uci ? 0.0 : math.max(0.0, victoria(mejor.cp) - victoria(cp));
     final gambito = yo == mueve ? cursoDe(jugadas.sublist(0, i), u) : null;
-    if (cede >= 4 && !d.isGameOver) {
+    if ((cede >= 4 || (mejor.cp > 9000 && cp < 9000)) && !d.isGameOver) {
       // Antes de llamarla mala, una segunda mirada más larga que compara las dos en la misma posición.
       final a = await motor.analizarCon(p.fen, u, ms: ms * 3);
       final l = a.firstWhere((x) => x.uci == u);
@@ -240,8 +240,11 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
       linea = l.pv.split(' ');
       cede = u == mejor.uci ? 0.0 : perdida(a, l);
     }
-    final esMejor = u == mejor.uci || cede < .5;
-    final clase = gambito != null ? Clase.gambito : _clase(cede, esMejor);
+    final esMejor = u == mejor.uci || (cede < .5 && !(mejor.cp > 9000 && cp < 9000));
+    // Un mate que se escapa es un error aunque la posición siga ganada.
+    final mateIdo = !esMejor && mejor.cp > 9000 && cp < 9000;
+    var clase = gambito != null ? Clase.gambito : _clase(cede, esMejor);
+    if (mateIdo && clase.index < Clase.error.index) clase = Clase.error;
     final lineaMejor = mejor.pv.split(' ');
     final replica = linea.length > 1 ? linea[1] : null;
     final recaptura = i > 0 && _captura(p, u) && u.substring(2, 4) == jugadas[i - 1].substring(2, 4);
