@@ -94,6 +94,14 @@ class _AjustesState extends State<Ajustes> {
       ),
       Tarjeta(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Txt('A quién entreno', t: 18, fuerte: true), const SizedBox(height: 6),
+          FutureBuilder(future: a.base.meta('lichess_user'), builder: (_, s) => Txt('${s.data ?? ''} en Lichess')),
+          const SizedBox(height: 4),
+          const Txt('Para entrenar a otra persona, instala la app en su celular: al abrirla le pedirá su usuario.', t: 14, suave: true),
+        ]),
+      ),
+      Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Txt('Privacidad', t: 18, fuerte: true), const SizedBox(height: 6),
           const Txt('Entrenas sin internet, sin cuenta y sin analítica. La red solo se usa cuando pides partidas a Lichess, y lo que baja se queda en el celular.', t: 14, suave: true),
         ]),

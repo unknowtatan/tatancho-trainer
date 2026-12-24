@@ -8,10 +8,12 @@ import 'package:sqflite/sqflite.dart';
 
 import 'ajedrez.dart';
 import 'base.dart';
+import 'errores.dart';
 import 'estilo.dart';
 import 'libro.dart';
 import 'lichess.dart';
 import 'motor.dart';
+import 'revision.dart';
 
 typedef Avance = void Function(String texto, double? fraccion);
 
@@ -381,6 +383,81 @@ class Evolucion {
       }
     }
     return (todas.length, creadas);
+  }
+
+  // ------------------------------------------------------------------ tus errores
+
+  /// Repasa una partida entera, comprueba a fondo cada error tuyo y vuelve lección los tres peores.
+  /// Se guarda todo al final: una partida interrumpida no deja datos a medias. Devuelve (errores, lecciones).
+  Future<(int, int)> estudiarPartida(PartidaLichess g, String yo, {int ms = 300, int msFondo = 1000, void Function(double)? avance}) async {
+    final x = Partida.deLichess(g, yo), js = x.jugadas, lado = x.lado;
+    if (lado == null) return (0, 0);
+    final rs = <Revisada>[];
+    await for (final r in revisar(motor, js, yo: lado, base: base, ms: ms)) {
+      rs.add(r);
+      avance?.call(rs.length / js.length);
+    }
+    int mio(int cp) => lado == Side.white ? cp : -cp;
+    bool apuro(int i) => enApuro(i < g.relojes.length ? g.relojes[i] : null, g.inicial);
+    final mias = rs.where((r) => r.antes.turn == lado).toList();
+    final graves = <(Revisada, Pensado, TipoError)>[];
+    for (final r in mias.where((r) => r.clase.index >= Clase.error.index)) {
+      // La primera lectura solo sospecha. Lo que se enseña se comprueba con tres segundos.
+      final f = await revisar(motor, js.sublist(0, r.indice + 1), yo: lado, base: base, ms: msFondo, msCritico: msFondo * 3, desde: r.indice).first;
+      if (f.clase.index < Clase.error.index) continue;
+      final p = await base.pensado(epdDe(f.antes));
+      if (p == null) continue;
+      graves.add((f, p, tipoDe(f.antes, f.linea, mio(f.cp), f.lineaMejor, p.lineas.first.cp)));
+    }
+    final curso = lado == Side.white ? ramas.where((r) => r.contiene(js)).firstOrNull?.slug : null;
+    final apertura = curso ?? await aperturaDe(js.take(20).toList());
+    // Los tres peores, y la misma idea una sola vez aunque se te pasara en varias jugadas.
+    final peores = <int>{}, ideas = <String>{};
+    for (final (r, p, _) in [...graves]..sort((a, b) => b.$1.cede.compareTo(a.$1.cede))) {
+      if (peores.length < 3 && ideas.add(p.lineas.first.uci)) peores.add(r.indice);
+    }
+    final f = g.fecha.toLocal(), rival = lado == Side.white ? g.negras : g.blancas;
+    final fichas = <int, String>{};
+    var lecciones = 0;
+    for (final (r, p, t) in graves.where((e) => peores.contains(e.$1.indice))) {
+      final epd = epdDe(r.antes), b = p.lineas.first;
+      // Si esa posición ya tiene lección, el error la señala en vez de repetirla.
+      final ya = await base.db.rawQuery(
+          "SELECT l.id FROM lessons l JOIN positions p ON p.id=l.position_id WHERE p.epd=? AND l.active=1 AND l.mode='mejorar' "
+          "AND l.solution_uci=? LIMIT 1", [epd, b.uci]);
+      final id = ya.isNotEmpty ? ya.first['id'] as String : ident(['error', epd]);
+      fichas[r.indice] = id;
+      if (ya.isNotEmpty) continue;
+      if (await _guardarLeccion(
+        p: r.antes, previas: js.sublist(0, r.indice), ls: p.lineas, modo: 'mejorar', tipo: 'alerta', fuente: 'tatancho',
+        clave: id, referencia: 'https://lichess.org/${g.id}', solucion: b.uci, jugada: r.uci,
+        aceptadas: [for (final y in sanas(p.lineas)) if (y.uci != r.uci) y.uci],
+        apertura: apertura, prioridad: 130 + r.cede / 5, frecuencia: 1, rendimiento: g.puntos(yo),
+        explicacion: 'En tu partida contra $rival (${f.day}/${f.month}/${f.year}) jugaste ${san(r.antes, r.uci)}: '
+            '${t.nombre.toLowerCase()}${apuro(r.indice) ? ', con poco tiempo' : ''}. ${r.texto.skip(1).take(2).join(' ')} ${t.consejo}',
+      )) {
+        lecciones++;
+      }
+    }
+    await base.db.transaction((t) async {
+      await t.insert('studied_games', {
+        'game_id': g.id, 'played_ms': g.fecha.millisecondsSinceEpoch, 'speed': g.ritmo, 'side': lado == Side.white ? 'w' : 'b',
+        'rival': rival, 'points': g.puntos(yo), 'ending': g.estado, 'course': curso,
+        'moves': [
+          for (final r in mias)
+            '${faseDe(r.antes, r.indice).index}:${(r.clase == Clase.gambito ? 0 : r.cede).toStringAsFixed(1)}:${apuro(r.indice) ? 1 : 0}'
+        ].join(' '),
+        // Una ventaja cuenta si duró: tenerla tras tu jugada significa que la viste.
+        'best_cp': mias.isEmpty ? 0 : mias.map((r) => mio(r.cp)).reduce(math.max), 'last_cp': rs.isEmpty ? 0 : mio(rs.last.cp),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      for (final (r, _, k) in graves) {
+        await t.insert('mistakes', {
+          'game_id': g.id, 'ply': r.indice, 'type': k.name, 'phase': faseDe(r.antes, r.indice).name, 'loss': r.cede,
+          'played': r.uci, 'hurry': apuro(r.indice) ? 1 : 0, 'lesson_id': fichas[r.indice],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+    return (graves.length, lecciones);
   }
 
   // Estático a propósito: un cierre dentro del método arrastraría el motor, que no cruza de hilo.

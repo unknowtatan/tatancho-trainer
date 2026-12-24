@@ -78,7 +78,8 @@ enum Clase {
 /// Una jugada ya explicada. Los centipeones de [cp] se miden desde las blancas.
 class Revisada {
   const Revisada(this.indice, this.antes, this.uci, this.clase, this.cp, this.cede, this.mejor, this.lineaMejor,
-      this.replica, this.texto, {this.critica = false, this.enLibro = false});
+      this.replica, this.texto, {this.critica = false, this.enLibro = false, this.linea = const []});
+  final List<String> linea; // la jugada y cómo sigue según Stockfish
   final bool critica; // recibió la búsqueda larga
   final bool enLibro;
   final int indice, cp;
@@ -336,7 +337,7 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     }
     final blancas = mueve == Side.white ? cp : -cp;
     texto.add(d.isCheckmate ? 'Fin de la partida.' : d.isGameOver ? 'La partida termina en tablas.' : situacion(blancas, yo));
-    yield Revisada(i, p, u, clase, blancas, cede, mejor.uci, lineaMejor, replica, texto, critica: critica, enLibro: enLibro);
+    yield Revisada(i, p, u, clase, blancas, cede, mejor.uci, lineaMejor, replica, texto, critica: critica, enLibro: enLibro, linea: linea);
     p = d;
     x = y;
   }

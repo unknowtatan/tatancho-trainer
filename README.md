@@ -17,6 +17,10 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
   lectura rápida y luego 3 segundos por jugada, 10 en los momentos críticos.
 - **Mis libros:** desde la posición que elijas, las próximas 8 jugadas con poda asimétrica: en tu turno solo la mejor; en el
   del rival, la mejor y las más jugadas. Cada posición tuya se vuelve lección, y corrige las que enseñen otra jugada. 5 segundos por jugada y 30 en las críticas. Queda guardado y el análisis de partidas las consulta sin volver a calcular.
+- **Bienvenida:** la primera vez pide el usuario de Lichess. Si no es quien trae el paquete, apaga sus lecciones
+  personales, borra sus estadísticas y arranca con las partidas de quien entra.
+- **Mis errores:** Stockfish repasa tus partidas de Lichess, clasifica cada error grave, lo vuelve lección y te dice
+  qué se repite: tipo, fase, reloj y ventajas que no ganas.
 - **Tu bando:** cada apertura se estudia con blancas, negras o ambos. Los cuatro cursos nacen con blancas.
 - **Tres modos:** mejorar tus líneas, escuela de ídolos (Tal, Marshall, Morphy) y refutación.
 - **Rivales:** guarda los usuarios de Lichess que quieras, arma su árbol de 15 jugadas, busca sus puntos de

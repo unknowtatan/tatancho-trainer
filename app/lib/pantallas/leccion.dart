@@ -49,8 +49,8 @@ Future<void> elegirBando(BuildContext c, String apertura, String nombre) async {
   App.i.refrescar();
 }
 
-Future<void> abrirSesion(BuildContext c, {String? modo, String? apertura, int? unidad, String? rival, String? lado}) async {
-  final ls = await App.i.base.sesion(modo: modo, apertura: apertura, unidad: unidad, rival: rival, lado: lado);
+Future<void> abrirSesion(BuildContext c, {String? modo, String? apertura, int? unidad, String? rival, String? lado, bool errores = false}) async {
+  final ls = await App.i.base.sesion(modo: modo, apertura: apertura, unidad: unidad, rival: rival, lado: lado, errores: errores);
   if (!c.mounted) return;
   if (ls.isEmpty) return aviso(c, 'Todavía no hay lecciones aquí.');
   await Navigator.push(c, MaterialPageRoute<void>(builder: (_) => PantallaLeccion(ls)));
@@ -259,6 +259,7 @@ class _PantallaLeccionState extends State<PantallaLeccion> {
             : l.explicacion.contains('Tu libro:') ? 'De tu libro: juega la mejor' : 'Línea maestra: sigue el ataque',
         'propia' => 'Juega la línea que armaste',
         'profunda' => 'Un paso más en tu línea',
+        'alerta' when l.deMiPartida => 'Aquí te equivocaste. ¿Qué era lo mejor?',
         'alerta' => l.jugada == null
             ? 'Encuentra la mejora'
             : 'Aquí sueles jugar ${san(jugarTodas(l.previas), l.jugada!)}. Encuentra algo mejor',

@@ -19,6 +19,7 @@ class App {
   /// Sube cada vez que cambian los datos; las pantallas se vuelven a leer.
   final cambios = ValueNotifier(0);
   final tema = ValueNotifier('sistema');
+  bool presentado = true; // falso solo al estrenar la app
   bool vibrar = true, sonar = true;
 
   /// Para dibujar pantallas en las pruebas con una base y un motor de escritorio.
@@ -28,6 +29,7 @@ class App {
   static Future<void> iniciar() async {
     final b = await Base.abrir();
     i = App._(b, await Motor.obtener());
+    i.presentado = await b.hayPersona();
     i.tema.value = await b.meta('tema') ?? 'sistema';
     i.vibrar = await b.meta('vibrar') != '0';
     i.sonar = await b.meta('sonar') != '0';

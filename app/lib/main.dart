@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'base.dart';
+import 'pantallas/bienvenida.dart';
 import 'pantallas/inicio.dart';
 import 'pantallas/laboratorio.dart';
 import 'pantallas/rivales.dart';
@@ -50,9 +51,26 @@ class Raiz extends StatelessWidget {
           theme: Tema.claro.material,
           darkTheme: Tema.negro.material,
           themeMode: switch (t) { 'claro' => ThemeMode.light, 'oscuro' => ThemeMode.dark, _ => ThemeMode.system },
-          home: const Marco(),
+          home: const Entrada(),
         ),
       );
+}
+
+/// La bienvenida la primera vez; después, directo a entrenar.
+class Entrada extends StatefulWidget {
+  const Entrada({super.key});
+  @override
+  State<Entrada> createState() => _EntradaState();
+}
+
+class _EntradaState extends State<Entrada> {
+  @override
+  Widget build(BuildContext context) => App.i.presentado
+      ? const Marco()
+      : Bienvenida(() {
+          App.i.presentado = true;
+          if (mounted) setState(() {});
+        });
 }
 
 /// Encabezado, pestaña actual y navegación flotante.

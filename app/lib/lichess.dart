@@ -12,7 +12,11 @@ class ErrorLichess implements Exception {
 /// Una partida ya reducida a lo que la app necesita.
 class PartidaLichess {
   PartidaLichess(this.id, this.blancas, this.negras, this.sans, this.apertura, this.ganador, this.fecha,
-      {this.corta = false, this.ritmo = '', this.eloBlancas, this.eloNegras});
+      {this.corta = false, this.ritmo = '', this.eloBlancas, this.eloNegras,
+      this.estado = '', this.relojes = const [], this.inicial});
+  final String estado; // cómo terminó: mate, resign, outoftime…
+  final List<int> relojes; // centésimas que le quedan a quien mueve, tras cada jugada
+  final int? inicial; // segundos al empezar
   final bool corta; // menos de 10 jugadas sin mate: solo cuenta para el Elo de rendimiento
   final String ritmo; // vacío si no fue clasificatoria
   final int? eloBlancas, eloNegras;
@@ -39,7 +43,9 @@ class PartidaLichess {
         (j['opening'] as Map?)?['name'] as String? ?? '', j['winner'] as String?,
         DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int, isUtc: true),
         corta: corta, ritmo: j['rated'] == true ? j['speed'] as String? ?? '' : '',
-        eloBlancas: elo('white'), eloNegras: elo('black'));
+        eloBlancas: elo('white'), eloNegras: elo('black'), estado: j['status'] as String? ?? '',
+        relojes: [for (final c in j['clocks'] as List? ?? const []) (c as num).toInt()],
+        inicial: ((j['clock'] as Map?)?['initial'] as num?)?.toInt());
   }
 }
 
@@ -111,6 +117,7 @@ class Lichess {
         'max': '$max',
         'perfType': 'bullet,blitz,rapid,classical',
         'opening': 'true',
+        if (completas) 'clocks': 'true',
         if (desde != null) 'since': '${desde.millisecondsSinceEpoch + 1000}',
       }, 'application/x-ndjson', (r) async {
         final out = <PartidaLichess>[];

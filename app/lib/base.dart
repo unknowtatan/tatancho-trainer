@@ -34,6 +34,8 @@ class Leccion {
   bool get puente => m['is_bridge'] == 1;
   List<String> get continuacion => partir(m['continuation'] as String);
   String get explicacion => m['explanation'] as String;
+  /// Nació de un error en una partida tuya, no de una estadística.
+  bool get deMiPartida => explicacion.startsWith('En tu partida contra ');
   int get caja => (m['box'] ?? -1) as int;
 }
 
@@ -112,7 +114,7 @@ class Base {
             await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
           }
         }
-        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions']) {
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes']) {
           await traer(x);
         }
         await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");
@@ -133,7 +135,10 @@ class Base {
         // Las partidas traídas desde la app no vuelven atrás aunque el paquete sea más viejo.
         final ultima = await _meta(t, 'last_game_utc') ?? '';
         final usuario = await _meta(t, 'lichess_user');
+        final ajeno = await _meta(t, 'ajeno') == '1';
         for (final tabla in _contenido) {
+          // Las partidas del paquete son de otra persona: las de aquí no se tocan.
+          if (ajeno && (tabla == 'moves' || tabla == 'course_games')) continue;
           final cols = (await t.rawQuery('PRAGMA table_info($tabla)')).map((c) => c['name']).join(',');
           final sql = 'INTO main.$tabla ($cols) SELECT $cols FROM nueva.$tabla WHERE true';
           if (tabla == 'positions' || tabla == 'lessons') {
@@ -148,7 +153,8 @@ class Base {
             await t.execute('INSERT OR REPLACE $sql');
           }
         }
-        if (ultima.compareTo(await _meta(t, 'last_game_utc') ?? '') > 0) {
+        if (ajeno) await _quitarLoAjeno(t);
+        if (ajeno || ultima.compareTo(await _meta(t, 'last_game_utc') ?? '') > 0) {
           await ponerMetaEn(t, 'last_game_utc', ultima);
         }
         if (usuario != null) await ponerMetaEn(t, 'lichess_user', usuario);
@@ -156,6 +162,62 @@ class Base {
     } finally {
       await db.execute('DETACH DATABASE nueva');
       await db.execute('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  // ------------------------------------------------------------------ a quién se entrena
+
+  /// Null mientras nadie se haya presentado. Quien ya venía usando la app no tiene que hacerlo.
+  Future<bool> hayPersona() async {
+    if (await meta('persona') != null) return true;
+    for (final t in ['srs_progress', 'stats', 'rivals', 'studied_games']) {
+      if ((await db.query(t, limit: 1)).isNotEmpty) {
+        await ponerMeta('persona', await meta('lichess_user') ?? '');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// ¿Es la persona cuyas partidas vienen dentro del paquete?
+  Future<bool> esDelPaquete(String u) async =>
+      await meta('ajeno') != '1' && (await meta('lichess_user') ?? '').toLowerCase() == u.toLowerCase();
+
+  /// Deja la app lista para [u]. Si no es quien trae el paquete, se va todo lo que hablaba de esa persona.
+  Future<void> empezarCon(String u) async {
+    final propio = await esDelPaquete(u);
+    await db.transaction((t) async {
+      if (!propio) {
+        await t.delete('moves', where: "source IN ('tatancho','rival')");
+        await t.delete('course_games');
+        await _quitarLoAjeno(t);
+        await ponerMetaEn(t, 'last_game_utc', '');
+        await ponerMetaEn(t, 'ajeno', '1');
+        await ponerMetaEn(t, 'lichess_user', u);
+      }
+      await ponerMetaEn(t, 'persona', u);
+    });
+  }
+
+  static final _personal = RegExp(r'\b(tu|tus|te|rindes|juegas|jugaste|partidas)\b|\btú|\bencontr', caseSensitive: false);
+
+  /// Apaga las lecciones nacidas de otras partidas y borra de los cursos lo que cuenta esas partidas.
+  /// Las jugadas y las evaluaciones de Stockfish sirven igual para cualquiera.
+  static Future<void> _quitarLoAjeno(DatabaseExecutor t) async {
+    await t.update('lessons', {'active': 0},
+        where: "created_by='pipeline' AND source='tatancho' AND kind IN ('dorada','alerta','refutacion')");
+    for (final f in await t.query('lessons',
+        columns: ['id', 'explanation', 'master_ref', 'source'], where: "created_by='pipeline' AND active=1")) {
+      final e = f['explanation'] as String;
+      final limpia = e.split(RegExp(r'(?<=\.) ')).where((s) => !_personal.hasMatch(s)).join(' ');
+      final mia = f['source'] == 'tatancho';
+      await t.update(
+          'lessons',
+          {
+            'explanation': limpia.isEmpty ? 'La mejor según Stockfish.' : limpia, 'is_bridge': 0,
+            if (mia) ...{'master_ref': null, 'frequency': 0, 'score': null, 'played_uci': null, 'cp_played': null, 'win_loss': null},
+          },
+          where: 'id=?', whereArgs: [f['id']]);
     }
   }
 
@@ -179,6 +241,8 @@ class Base {
   static String _bando(String id) => "COALESCE((SELECT value FROM meta WHERE key='bando:'||$id),"
       "CASE WHEN $id IN (${ramas.map((r) => "'${r.slug}'").join(',')}) THEN 'w' ELSE 'ambos' END)";
 
+  static const _deErrores = 'l.id IN (SELECT lesson_id FROM mistakes)';
+
   /// 'w', 'b' o 'ambos'.
   Future<String> bando(String apertura) async =>
       await meta('bando:$apertura') ?? (ramas.any((r) => r.slug == apertura) ? 'w' : 'ambos');
@@ -189,12 +253,13 @@ class Base {
       'LEFT JOIN openings o ON o.id=l.opening_id LEFT JOIN srs_progress s ON s.lesson_id=l.id ';
 
   Future<List<Leccion>> _lecciones(String donde, List<Object?> args) async =>
-      (await db.rawQuery('$_sel WHERE l.active=1 AND $delBando AND $donde', args)).map(Leccion.new).toList();
+      (await db.rawQuery('$_sel WHERE l.active=1 AND $donde', args)).map(Leccion.new).toList();
 
   /// Una sesión corta: primero lo vencido (lo que más fallas va antes), luego material nuevo.
   Future<List<Leccion>> sesion(
-      {String? modo, String? apertura, int? unidad, String? rival, String? lado, int n = 8, math.Random? azar}) async {
-    final filtro = StringBuffer('1=1');
+      {String? modo, String? apertura, int? unidad, String? rival, String? lado, bool errores = false, int n = 8, math.Random? azar}) async {
+    // Tus propios errores valen con cualquier color: son de partidas que ya jugaste.
+    final filtro = StringBuffer(errores ? _deErrores : delBando);
     final args = <Object?>[];
     void y(String c, Object v) {
       filtro.write(' AND $c');
@@ -218,7 +283,7 @@ class Base {
     final nuevas = await _lecciones(
         '$filtro AND s.lesson_id IS NULL ORDER BY ${orden}l.priority DESC LIMIT ?', [...args, curso ? 10 : 24]);
     nuevas.shuffle(azar);
-    final repaso = vencidas.take(nuevas.length >= 3 ? n - 3 : n).toList();
+    final repaso = vencidas.take(nuevas.length >= 3 ? math.max(0, n - 3) : n).toList();
     final s = [...repaso, ...nuevas.take(n - repaso.length)];
     if (s.length < n) {
       final ya = s.map((l) => l.id).toSet();
@@ -291,6 +356,9 @@ class Base {
             'SELECT l.mode, COUNT(*) n FROM lessons l $visibles GROUP BY l.mode'))
           r['mode'] as String: r['n'] as int
       },
+      errores: await contar('SELECT COUNT(*) FROM lessons l WHERE l.active=1 AND $_deErrores'),
+      erroresHoy: await contar('SELECT COUNT(*) FROM lessons l LEFT JOIN srs_progress s ON s.lesson_id=l.id '
+          'WHERE l.active=1 AND $_deErrores AND (s.due_day IS NULL OR s.due_day<=?)', [hoy]),
       curso: await meta('curso') ?? '',
       porCurso: {
         for (final a in await aperturas()) a['id'] as String: (a['total'] as int, a['vistas'] as int)
@@ -379,10 +447,11 @@ class Resumen {
   const Resumen({
     required this.racha, required this.xpHoy, required this.semana, required this.pendientes,
     required this.vistas, required this.dominadas, required this.total, required this.porModo,
-    this.curso = '', this.porCurso = const {},
+    this.curso = '', this.porCurso = const {}, this.errores = 0, this.erroresHoy = 0,
   });
   final String curso; // apertura elegida para hoy; vacío = todas
   final Map<String, (int, int)> porCurso; // (lecciones, vistas)
+  final int errores, erroresHoy; // lecciones nacidas de tus partidas, y las que tocan hoy
   final int racha, xpHoy, pendientes, vistas, dominadas, total;
   final List<int> semana;
   final Map<String, int> porModo;
