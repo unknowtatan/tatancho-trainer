@@ -14,6 +14,23 @@ import '../tema.dart';
 import 'analisis.dart';
 import 'inicio.dart' show conAvance;
 
+/// Un toque: trae de Lichess lo último que jugaste y lo abre explicado.
+Future<void> analizarUltima(BuildContext c) async {
+  final nav = Navigator.of(c);
+  final yo = await App.i.base.meta('lichess_user') ?? 'Tatancho';
+  if (!c.mounted) return;
+  final r = await conAvance(c, (a) {
+    a('Trayendo tu última partida', null);
+    return App.i.api.partidas(yo, max: 1, cortas: true, completas: true);
+  });
+  if (r == null || !nav.mounted) return; // el aviso de error ya se mostró
+  if (r.isEmpty) {
+    if (c.mounted) aviso(c, 'Tu última partida no es de ajedrez estándar. Elige otra en el Laboratorio.');
+    return;
+  }
+  nav.push(MaterialPageRoute<void>(builder: (_) => PantallaRevision(Partida.deLichess(r.first, yo))));
+}
+
 /// Elegir qué partida explicar: una tuya reciente, un enlace de Lichess o un PGN pegado.
 class ElegirPartida extends StatefulWidget {
   const ElegirPartida({super.key});
@@ -29,7 +46,7 @@ class _ElegirPartidaState extends State<ElegirPartida> {
   @override
   void initState() {
     super.initState();
-    App.i.base.meta('lichess_user').then((u) => mounted && u != null ? setState(() => _yo = u) : null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _traer());
   }
 
   @override
@@ -42,6 +59,9 @@ class _ElegirPartidaState extends State<ElegirPartida> {
       Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PantallaRevision(p)));
 
   Future<void> _traer() async {
+    final u = await App.i.base.meta('lichess_user');
+    if (!mounted) return;
+    if (u != null) setState(() => _yo = u);
     final r = await conAvance(context, (a) {
       a('Buscando tus partidas en Lichess', null);
       return App.i.api.partidas(_yo, max: 20, cortas: true, completas: true);

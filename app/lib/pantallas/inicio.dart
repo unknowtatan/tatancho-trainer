@@ -6,6 +6,7 @@ import '../base.dart';
 import '../tema.dart';
 import 'leccion.dart';
 import 'rama.dart';
+import 'revision.dart';
 
 class Inicio extends StatelessWidget {
   const Inicio(this.r, {super.key, required this.irAProgreso});
@@ -62,6 +63,8 @@ class Inicio extends StatelessWidget {
           ),
         ]),
       ),
+      _fila(Icons.manage_search, p.ambar, 'Analizar mi última partida',
+          'La trae de Lichess y te explica jugada tras jugada.', () => analizarUltima(context)),
       const SizedBox(height: 22),
       const Txt('¿Qué estudias hoy?', t: 20, fuerte: true),
       const SizedBox(height: 4),
@@ -106,8 +109,12 @@ class Inicio extends StatelessWidget {
     );
   }
 
-  Widget _modo(BuildContext c, String modo, IconData icono, Color color, String texto) => Tarjeta(
-        alTocar: () => abrirSesion(c, modo: modo),
+  Widget _modo(BuildContext c, String modo, IconData icono, Color color, String texto) =>
+      _fila(icono, color, titulosModo[modo]!, texto, () => abrirSesion(c, modo: modo),
+          pie: '${r.porModo[modo] ?? 0} lecciones');
+
+  Widget _fila(IconData icono, Color color, String titulo, String texto, VoidCallback f, {String? pie}) => Tarjeta(
+        alTocar: f,
         child: Row(children: [
           Container(
             width: 46, height: 46,
@@ -117,11 +124,10 @@ class Inicio extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Txt(titulosModo[modo]!, t: 17, fuerte: true),
+              Txt(titulo, t: 17, fuerte: true),
               const SizedBox(height: 2),
               Txt(texto, t: 14, suave: true),
-              const SizedBox(height: 4),
-              Txt('${r.porModo[modo] ?? 0} lecciones', t: 12, color: color, fuerte: true),
+              if (pie != null) ...[const SizedBox(height: 4), Txt(pie, t: 12, color: color, fuerte: true)],
             ]),
           ),
         ]),
