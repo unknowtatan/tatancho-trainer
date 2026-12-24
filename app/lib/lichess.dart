@@ -112,12 +112,14 @@ class Lichess {
   }
 
   Future<List<PartidaLichess>> partidas(String u,
-          {int max = 400, DateTime? desde, bool cortas = false, bool completas = false, void Function(int)? avance}) =>
+          {int max = 400, DateTime? desde, bool cortas = false, bool completas = false, String? contra,
+          void Function(int)? avance}) =>
       _pedir('/api/games/user/$u', {
         'max': '$max',
         'perfType': 'bullet,blitz,rapid,classical',
         'opening': 'true',
         if (completas) 'clocks': 'true',
+        'vs': ?contra,
         if (desde != null) 'since': '${desde.millisecondsSinceEpoch + 1000}',
       }, 'application/x-ndjson', (r) async {
         final out = <PartidaLichess>[];

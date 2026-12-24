@@ -6,6 +6,7 @@ import 'package:path/path.dart' as ruta;
 import 'package:sqflite/sqflite.dart';
 
 import 'ajedrez.dart';
+import 'cursos.dart';
 import 'libro.dart' show prepararLibros;
 
 /// Día local como entero (días desde 1970): la racha y el repaso cambian a medianoche de aquí.
@@ -114,7 +115,7 @@ class Base {
             await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
           }
         }
-        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes']) {
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves']) {
           await traer(x);
         }
         await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");
@@ -274,7 +275,7 @@ class Base {
       y('p.ply<=?', unidades[unidad].$3);
     }
     // Un curso avanza por unidades: lo nuevo sale primero de la menos profunda.
-    final curso = ramas.any((r) => r.slug == apertura);
+    final curso = apertura != null;
     final orden = curso ? 'CASE ${[for (final (i, u) in unidades.indexed) 'WHEN p.ply<=${u.$3} THEN $i'].join(' ')} END, ' : '';
     if (rival != null) y("l.kind='rival' AND l.master_ref=? COLLATE NOCASE", rival);
     final vencidas = await _lecciones(
@@ -359,6 +360,7 @@ class Base {
       errores: await contar('SELECT COUNT(*) FROM lessons l WHERE l.active=1 AND $_deErrores'),
       erroresHoy: await contar('SELECT COUNT(*) FROM lessons l LEFT JOIN srs_progress s ON s.lesson_id=l.id '
           'WHERE l.active=1 AND $_deErrores AND (s.due_day IS NULL OR s.due_day<=?)', [hoy]),
+      cursos: await cursos(),
       curso: await meta('curso') ?? '',
       porCurso: {
         for (final a in await aperturas()) a['id'] as String: (a['total'] as int, a['vistas'] as int)
@@ -414,7 +416,18 @@ class Base {
   Future<void> borrarRival(String u) => db.transaction((t) async {
         await t.delete('lessons', where: "kind='rival' AND master_ref=? COLLATE NOCASE", whereArgs: [u]);
         await t.delete('rivals', where: 'username=?', whereArgs: [u]);
+        for (final x in ['duels', 'duel_moves']) {
+          await t.delete(x, where: 'username=?', whereArgs: [u]);
+        }
       });
+
+  /// Cuántas partidas suyas contra ti hay guardadas; null si todavía no se han buscado.
+  Future<int?> duelos(String u) async =>
+      (await db.rawQuery('SELECT SUM(n_games) n FROM duels WHERE username=?', [u])).first['n'] as int?;
+
+  /// Lo que jugó en esta posición contra ti.
+  Future<List<Map<String, Object?>>> libroDuelo(String u, String epd) => db.rawQuery(
+      'SELECT uci, SUM(n) n FROM duel_moves WHERE username=? AND epd=? GROUP BY uci ORDER BY n DESC', [u, epd]);
 
   Future<List<Map<String, Object?>>> libroRival(String u, String epd) => db.rawQuery(
       'SELECT uci, SUM(n) n, SUM(points) points FROM rival_moves '
@@ -447,10 +460,11 @@ class Resumen {
   const Resumen({
     required this.racha, required this.xpHoy, required this.semana, required this.pendientes,
     required this.vistas, required this.dominadas, required this.total, required this.porModo,
-    this.curso = '', this.porCurso = const {}, this.errores = 0, this.erroresHoy = 0,
+    this.curso = '', this.porCurso = const {}, this.errores = 0, this.erroresHoy = 0, this.cursos = const [],
   });
   final String curso; // apertura elegida para hoy; vacío = todas
   final Map<String, (int, int)> porCurso; // (lecciones, vistas)
+  final List<Curso> cursos;
   final int errores, erroresHoy; // lecciones nacidas de tus partidas, y las que tocan hoy
   final int racha, xpHoy, pendientes, vistas, dominadas, total;
   final List<int> semana;

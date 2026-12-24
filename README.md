@@ -19,6 +19,10 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
   del rival, la mejor y las más jugadas. Cada posición tuya se vuelve lección, y corrige las que enseñen otra jugada. 5 segundos por jugada y 30 en las críticas. Queda guardado y el análisis de partidas las consulta sin volver a calcular.
 - **Bienvenida:** la primera vez pide el usuario de Lichess. Si no es quien trae el paquete, apaga sus lecciones
   personales, borra sus estadísticas y arranca con las partidas de quien entra.
+- **Cursos a la medida:** mira qué juegas más con blancas y con negras y te arma el curso con su libro. La primera vez pregunta
+  además si hay un rival que quieras vencer, y pide su usuario.
+- **Simular a un rival:** copia las aperturas que jugó contra ti; al salir de ellas sigue Stockfish con su Elo. Si
+  nunca se han enfrentado, usa sus partidas contra otros y lo dice.
 - **Mis errores:** Stockfish repasa tus partidas de Lichess, clasifica cada error grave, lo vuelve lección y te dice
   qué se repite: tipo, fase, reloj y ventajas que no ganas.
 - **Tu bando:** cada apertura se estudia con blancas, negras o ambos. Los cuatro cursos nacen con blancas.

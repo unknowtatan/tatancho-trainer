@@ -107,7 +107,7 @@ class _PantallaLibrosState extends State<PantallaLibros> {
           ),
         const SizedBox(height: 18),
         const Txt('Empezar uno', t: 17, fuerte: true),
-        for (final r in ramas.where((r) => !ya.contains(r.slug)))
+        for (final r in ramas.where((r) => App.i.propio && !ya.contains(r.slug)))
           Tarjeta(
             alTocar: () async {
               await mejorarLibro(context, r.inicio, Side.white, rama: r);
@@ -376,7 +376,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
                 ],
                 if (activo) const Padding(padding: EdgeInsets.only(top: 8),
                     child: Txt('Deja esta pantalla abierta y, si es largo, el celular cargando. Si sales, retoma donde iba.', t: 12, suave: true)),
-                if (_lecciones > 0 && !activo && ramas.any((r) => r.slug == _l.id)) ...[
+                if (_lecciones > 0 && !activo && !_l.id.contains(' ')) ...[
                   const SizedBox(height: 10),
                   Boton('Entrenar ${_l.nombre}', () => abrirSesion(context, apertura: _l.id), principal: false, icono: Icons.school_outlined),
                 ],

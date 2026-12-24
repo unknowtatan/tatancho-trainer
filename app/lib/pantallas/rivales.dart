@@ -181,7 +181,10 @@ class _PantallaRivalState extends State<PantallaRival> {
   Future<void> _jugar() async {
     final s = await _color('¿Con qué color juegas tú?');
     if (s == null || !mounted) return;
-    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PantallaPartida(u, r!['rating'] as int, s)));
+    // Los rivales guardados antes de existir los duelos los traen la primera vez.
+    final n = await App.i.base.duelos(u) ?? (mounted ? await conAvance(context, (a) => App.i.evolucion.traerDuelos(App.i.api, u, avance: a)) : null) ?? 0;
+    if (!mounted) return;
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PantallaPartida(u, r!['rating'] as int, s, duelos: n)));
   }
 
   Future<void> _verArbol() async {
@@ -441,7 +444,8 @@ class _PantallaArbolState extends State<PantallaArbol> {
 
 /// Partida contra el estilo del rival.
 class PantallaPartida extends StatefulWidget {
-  const PantallaPartida(this.rival, this.elo, this.yo, {super.key, this.rama});
+  const PantallaPartida(this.rival, this.elo, this.yo, {super.key, this.rama, this.duelos = 0});
+  final int duelos; // partidas suyas contra ti de las que sale su libro; 0 = usa las que jugó contra todos
   final Rama? rama; // si viene, la partida arranca en esa línea maestra
   final String rival;
   final int elo;
@@ -536,7 +540,7 @@ class _PantallaPartidaState extends State<PantallaPartida> {
 
   /// Quién mueve las piezas de enfrente: el libro real o Stockfish, y desde cuándo.
   Widget _procedencia(BuildContext c) {
-    final p = Tema.de(c), libro = widget.rama == null ? 'Libro de ${widget.rival}' : 'Así te responden';
+    final p = Tema.de(c), libro = widget.rama != null ? 'Así te responden' : widget.duelos > 0 ? 'Así te jugó' : 'Así juega contra otros';
     final claves = _origen.keys.toList()..sort();
     final n = _origen[claves.last]!, reales = _origen.values.where((x) => x > 0).length;
     // Primera jugada de la racha final de Stockfish: por transposición se puede volver al libro.
@@ -574,6 +578,10 @@ class _PantallaPartidaState extends State<PantallaPartida> {
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 10), children: [
               if (_origen.isNotEmpty) _procedencia(context),
+              if (_origen.isEmpty && widget.rama == null)
+                Txt(widget.duelos > 0
+                    ? 'Copia las aperturas de sus ${widget.duelos} partidas contra ti. Al salir de ellas sigue Stockfish con fuerza ${widget.elo.clamp(1320, 3190)}.'
+                    : 'No hay partidas suyas contra ti, así que usa las que jugó contra otros. Después sigue Stockfish con fuerza ${widget.elo.clamp(1320, 3190)}.', t: 14, suave: true),
               Txt(_estado, fuerte: true),
               const SizedBox(height: 8),
               Txt(lineaSan(Chess.initial, _js), t: 14, suave: true),

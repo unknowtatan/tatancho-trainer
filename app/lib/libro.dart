@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'ajedrez.dart';
 import 'base.dart';
+import 'cursos.dart' show prepararCursos;
 import 'errores.dart' show prepararErrores;
 import 'estilo.dart';
 import 'motor.dart';
@@ -61,7 +62,14 @@ Future<void> prepararLibros(DatabaseExecutor d) async {
       "id TEXT PRIMARY KEY, name TEXT NOT NULL, lead TEXT NOT NULL, side TEXT NOT NULL CHECK (side IN ('w','b')), "
       'goal INTEGER NOT NULL)');
   await d.execute('CREATE TABLE IF NOT EXISTS book_positions (book_id TEXT NOT NULL, epd TEXT NOT NULL, PRIMARY KEY (epd, book_id))');
+  // Lo que cada rival jugó contra quien usa la app: de aquí sale el libro del simulador.
+  await d.execute('CREATE TABLE IF NOT EXISTS duels ('
+      'username TEXT NOT NULL COLLATE NOCASE, account TEXT NOT NULL COLLATE NOCASE, n_games INTEGER NOT NULL, PRIMARY KEY (username, account))');
+  await d.execute('CREATE TABLE IF NOT EXISTS duel_moves ('
+      'username TEXT NOT NULL COLLATE NOCASE, account TEXT NOT NULL COLLATE NOCASE, epd TEXT NOT NULL, uci TEXT NOT NULL, n INTEGER NOT NULL, '
+      'PRIMARY KEY (username, epd, uci, account))');
   await prepararErrores(d);
+  await prepararCursos(d);
 }
 
 /// Las líneas de [x] con [uci] incluida. Una jugada que el libro no trae vale, como mucho, lo que su

@@ -72,6 +72,30 @@ void main() {
     expect(await b.db.query('rival_moves'), isEmpty);
   });
 
+  test('el rival copia solo lo que jugó contra ti y al salir de ahí sigue Stockfish', () async {
+    PgnGame<PgnNodeData> g(String b, String n, String js) => PgnGame.parsePgn('[White "$b"]\n[Black "$n"]\n[Result "1-0"]\n\n$js 1-0');
+    await b.db.insert('rivals', {'username': 'Prueba', 'rating': 1500});
+    const otras = '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 h6 7. Bh4 b6 8. cxd5 Nxd5 9. Bxe7 Qxe7 10. Nxd5 exd5';
+    const mias = '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be2 e5 7. Nb3 Be7 8. O-O O-O 9. Be3 Be6 10. f3 Nbd7';
+    String pgn(List<PgnGame<PgnNodeData>> gs) => gs.map((x) => x.makePgn()).join('\n\n');
+    final ajenas = [for (var i = 0; i < 9; i++) g('Prueba', 'otro', otras)];
+    // Sin partidas contra ti, su libro es el de todas.
+    await e.sumarPgn('Prueba', 'prueba', pgn(ajenas));
+    expect(await b.duelos('Prueba'), isNull);
+    expect(await e.jugadaDelRival('Prueba', 1500, Chess.initial, Random(1)), ('d2d4', 9));
+    // Con una sola, manda esa.
+    await e.sumarPgn('Prueba', 'prueba', pgn([...ajenas, g('Prueba', 'tatancho', mias)]));
+    expect(await b.duelos('prueba'), 1);
+    for (var i = 0; i < 5; i++) {
+      expect(await e.jugadaDelRival('Prueba', 1500, Chess.initial, Random(i)), ('e2e4', 1));
+    }
+    // Una posición que solo jugó contra otros ya no es libro: responde Stockfish.
+    final (_, n) = await e.jugadaDelRival('Prueba', 1500, jugarTodas(['d2d4', 'd7d5']), Random(1));
+    expect(n, 0);
+    await b.borrarRival('Prueba');
+    expect(await b.db.query('duel_moves'), isEmpty);
+  });
+
   test('usuario desde texto o enlace', () {
     expect(Lichess.usuarioDe(' https://lichess.org/@/alguien_1 '), 'alguien_1');
     expect(Lichess.usuarioDe('https://lichess.org/@/Alguien-2/all'), 'Alguien-2');

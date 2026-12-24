@@ -1,9 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../libro.dart' show Libro;
 import '../lichess.dart';
 import '../tema.dart';
+import 'cursos.dart';
 import 'inicio.dart' show conAvance;
+import 'libro.dart';
+import 'primer_rival.dart';
+import 'rivales.dart' show PantallaRival;
 
 /// Lo primero al estrenar la app: saber a quién va a entrenar.
 class Bienvenida extends StatefulWidget {
@@ -35,27 +40,49 @@ class _BienvenidaState extends State<Bienvenida> {
     // La persona de este paquete ya trae su historia adentro: no necesita internet.
     if (await b.esDelPaquete(u)) {
       await b.empezarCon(u);
-      return widget.alEntrar();
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      widget.alEntrar();
+      return _seguir(nav, null, api);
     }
     if (!mounted) return;
-    var bajaron = false;
+    final nav = Navigator.of(context);
+    List<PartidaLichess>? partidas;
     final nombre = await conAvance(context, (a) async {
       a('Buscando a $u en Lichess', null);
       final n = (await api.usuario(u))['username'] as String? ?? u;
       await b.empezarCon(n);
+      App.i.propio = false;
       try {
         a('Trayendo tus partidas recientes', null);
         final ps = await api.partidas(n, max: 600, cortas: true, avance: (k) => a('$k partidas', k / 600));
         await App.i.evolucion.incorporar(ps, n, avance: a);
-        bajaron = true;
+        partidas = ps;
       } on ErrorLichess {
         // Ya se sabe quién es; las partidas se pueden traer después desde el Laboratorio.
       }
       return n;
     });
     if (nombre == null || !mounted) return;
-    if (!bajaron) aviso(context, 'No pude traer tus partidas. Inténtalo luego en Laboratorio.');
+    if (partidas == null) aviso(context, 'No pude traer tus partidas. Inténtalo luego en Inicio, con «Agregar curso».');
     widget.alEntrar();
+    await _seguir(nav, partidas, api);
+  }
+
+  /// Con sus partidas ya se sabe qué juega: se le ofrecen cursos, luego un rival, y al final empieza a trabajar.
+  static Future<void> _seguir(NavigatorState nav, List<PartidaLichess>? partidas, Lichess api) async {
+    Libro? libro;
+    if (partidas != null) {
+      libro = await nav.push(MaterialPageRoute<Libro>(builder: (_) => PantallaCursos(partidas: partidas, estreno: true)));
+    }
+    if (!nav.mounted) return;
+    final rival = await nav.push(MaterialPageRoute<String>(builder: (_) => PantallaPrimerRival(api: api)));
+    if (!nav.mounted) return;
+    if (libro case final Libro l) {
+      nav.push(MaterialPageRoute<void>(builder: (_) => PantallaLibro(l, calcular: true)));
+    } else if (rival != null) {
+      nav.push(MaterialPageRoute<void>(builder: (_) => PantallaRival(rival)));
+    }
   }
 
   @override

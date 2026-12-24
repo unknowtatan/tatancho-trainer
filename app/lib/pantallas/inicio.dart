@@ -3,9 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../ajedrez.dart';
 import '../app.dart';
 import '../base.dart';
+import '../cursos.dart';
+import '../libro.dart' show Libros;
 import '../tema.dart';
+import 'cursos.dart';
 import 'estudio.dart';
 import 'leccion.dart';
+import 'libro.dart';
 import 'rama.dart';
 import 'revision.dart';
 
@@ -20,7 +24,7 @@ class Inicio extends StatelessWidget {
     final p = Tema.de(context);
     const blanco = Color(0xFFFFFFFF), velo = Color(0x24FFFFFF), tenue = Color(0xB3FFFFFF);
     final hecho = r.xpHoy >= meta;
-    final curso = ramas.where((x) => x.slug == r.curso).firstOrNull;
+    final curso = r.cursos.where((x) => x.slug == r.curso).firstOrNull;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Tarjeta(
         color: p.heroe, radio: 28, relleno: 20,
@@ -53,7 +57,7 @@ class Inicio extends StatelessWidget {
             child: Material(
               color: blanco, borderRadius: BorderRadius.circular(99), clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => abrirSesion(context, apertura: r.curso.isEmpty ? null : r.curso),
+                onTap: () => abrirSesion(context, apertura: curso?.slug),
                 child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Txt(
@@ -74,7 +78,9 @@ class Inicio extends StatelessWidget {
       const Txt('¿Qué estudias hoy?', t: 20, fuerte: true),
       const SizedBox(height: 4),
       const Txt('Elige un curso y «Entrenar ahora» sigue por ahí.', t: 14, suave: true),
-      for (final x in ramas) _curso(context, x),
+      for (final x in r.cursos) _curso(context, x),
+      _fila(Icons.add, p.primario, 'Agregar curso', 'Mira qué juegas más con blancas y con negras, y te arma el curso.',
+          () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaCursos()))),
       const SizedBox(height: 12),
       const Txt('Modos', t: 20, fuerte: true),
       _modo(context, 'mejorar', Icons.trending_up, p.acento, 'Repite tus líneas ganadoras y corrige las que Stockfish refuta.'),
@@ -83,7 +89,17 @@ class Inicio extends StatelessWidget {
     ]);
   }
 
-  Widget _curso(BuildContext c, Rama x) {
+  Future<void> _abrir(BuildContext c, Curso x) async {
+    final nav = Navigator.of(c), rama = x.rama;
+    if (rama != null) {
+      await nav.push(MaterialPageRoute<void>(builder: (_) => PantallaRama(rama)));
+      return;
+    }
+    final l = (await App.i.base.libros()).where((l) => l.id == x.slug).firstOrNull ?? await App.i.base.agregarCurso(x);
+    await nav.push(MaterialPageRoute<void>(builder: (_) => PantallaLibro(l)));
+  }
+
+  Widget _curso(BuildContext c, Curso x) {
     final p = Tema.de(c), elegido = r.curso == x.slug;
     final (total, vistas) = r.porCurso[x.slug] ?? (0, 0);
     return Tarjeta(
@@ -107,7 +123,7 @@ class Inicio extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Abrir ${x.nombre}',
-          onPressed: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => PantallaRama(x))),
+          onPressed: () => _abrir(c, x),
           icon: Icon(Icons.chevron_right, color: p.texto),
         ),
       ]),
@@ -249,6 +265,7 @@ class _TablaElo extends StatefulWidget {
 class _TablaEloState extends State<_TablaElo> {
   var _ritmo = 'bullet';
   List<Rendimiento?> _e = const [];
+  List<Rama> _ramas = const []; // solo las que esta persona estudia
 
   @override
   void initState() {
@@ -265,12 +282,19 @@ class _TablaEloState extends State<_TablaElo> {
 
   Future<void> _leer() async {
     final v = _ritmo;
-    final e = [for (final r in ramas) await App.i.base.rendimiento(r.slug, v)];
-    if (mounted && v == _ritmo) setState(() => _e = e);
+    final rs = [for (final c in await App.i.base.cursos()) if (c.rama case final Rama r) r];
+    final e = [for (final r in rs) await App.i.base.rendimiento(r.slug, v)];
+    if (mounted && v == _ritmo) {
+      setState(() {
+        _e = e;
+        _ramas = rs;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_ramas.isEmpty) return const SizedBox();
     final p = Tema.de(context);
     Widget celda(String t, {Color? c, bool suave = false, double tam = 16}) =>
         SizedBox(width: 78, child: Align(alignment: Alignment.centerRight, child: Txt(t, t: tam, color: c, suave: suave, fuerte: !suave)));
@@ -289,7 +313,7 @@ class _TablaEloState extends State<_TablaElo> {
         ]),
         const SizedBox(height: 12),
         Row(children: [const Expanded(child: SizedBox()), celda('Histórico', suave: true, tam: 12), celda('Últimas 30', suave: true, tam: 12)]),
-        for (final (i, r) in ramas.indexed)
+        for (final (i, r) in _ramas.indexed)
           if (i < _e.length)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),

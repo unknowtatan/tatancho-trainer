@@ -243,7 +243,7 @@ class Evolucion {
     final nueva = await _guardarLeccion(
       p: p, previas: js, ls: x.lineas, modo: 'mejorar', tipo: 'maestro', fuente: 'tatancho', clave: ident(['libro', epd]),
       solucion: b.uci, aceptadas: validas, explicacion: texto, frecuencia: veces,
-      apertura: ramas.any((r) => r.slug == l.id) ? l.id : await aperturaDe(js),
+      apertura: l.id.contains(' ') ? await aperturaDe(js) : l.id, // los libros de un curso llevan su nombre
       prioridad: 135 - 60 * math.min(1, orden / l.tope),
     );
     if (nueva) return (1, corregidas);
@@ -557,7 +557,35 @@ class Evolucion {
       }
       await _guardarCuenta(t, nombre, nombre, ps.length, arbol, 'lichess');
     });
+    try {
+      await traerDuelos(api, nombre, avance: avance);
+    } on ErrorLichess {
+      // Se vuelve a intentar al simular la primera partida.
+    }
     return nombre;
+  }
+
+  /// Baja las partidas del rival contra quien usa la app. Devuelve cuántas hay.
+  Future<int> traerDuelos(Lichess api, String rival, {Avance? avance}) async {
+    final yo = await base.meta('lichess_user') ?? 'Tatancho';
+    avance?.call('Buscando sus partidas contra ti', null);
+    final ps = await api.partidas(rival, max: 1000, cortas: true, contra: yo, avance: (n) => avance?.call('$n partidas contra ti', null));
+    await _guardarDuelos(rival, rival, ps);
+    return ps.length;
+  }
+
+  Future<void> _guardarDuelos(String rival, String cuenta, List<PartidaLichess> ps) async {
+    final (jugadas, _) = await _arbol(ps, cuenta);
+    await base.db.transaction((t) async {
+      for (final x in ['duels', 'duel_moves']) {
+        await t.delete(x, where: 'username=? AND account=?', whereArgs: [rival, cuenta]);
+      }
+      final lote = t.batch()..insert('duels', {'username': rival, 'account': cuenta, 'n_games': ps.length});
+      for (final MapEntry(key: (epd, uci, suya), value: c) in jugadas.entries) {
+        if (suya) lote.insert('duel_moves', {'username': rival, 'account': cuenta, 'epd': epd, 'uci': uci, 'n': c.n});
+      }
+      await lote.commit(noResult: true);
+    });
   }
 
   /// Suma a [rival] las partidas de otra cuenta suya desde un PGN. Sirve para cuentas cerradas, que
@@ -577,6 +605,9 @@ class Evolucion {
     if (ps.isEmpty) throw ErrorLichess('El archivo no tiene partidas de $u.');
     final arbol = await _arbol(ps, u);
     await base.db.transaction((t) => _guardarCuenta(t, rival, u, ps.length, arbol, 'pgn'));
+    final yo = (await base.meta('lichess_user') ?? 'Tatancho').toLowerCase();
+    final mias = [for (final g in ps) if (g.blancas.toLowerCase() == yo || g.negras.toLowerCase() == yo) g];
+    if (mias.isNotEmpty) await _guardarDuelos(rival, u, mias);
     return ps.length;
   }
 
@@ -719,7 +750,8 @@ class Evolucion {
 
   /// Jugada del bot: su libro real mientras exista; después, Stockfish a su nivel.
   Future<(String, int)> jugadaDelRival(String u, int elo, Position p, math.Random azar) async {
-    final libro = await base.libroRival(u, epdDe(p));
+    // Si ya se han enfrentado, solo cuenta lo que jugó contra ti. Si no, lo que juega contra todos.
+    final libro = (await base.duelos(u) ?? 0) > 0 ? await base.libroDuelo(u, epdDe(p)) : await base.libroRival(u, epdDe(p));
     final total = libro.fold(0, (s, f) => s + (f['n'] as int));
     if (total > 0) {
       var k = azar.nextInt(total);
