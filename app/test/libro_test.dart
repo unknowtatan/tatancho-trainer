@@ -28,7 +28,7 @@ void main() {
     expect(cinco.first, (1, h.inicio));
     final todas = [for (final x in await b.recorrer(l, motor: m, ms: 30, msCritico: 60).toList()) x.$2];
     expect(todas.take(5), cinco.map((x) => x.$2)); // retoma en el mismo orden
-    expect(todas.length, inInclusiveRange(60, l.tope));
+    expect(todas.length, inInclusiveRange(40, l.tope));
     final hijas = <String, Set<String>>{};
     for (final js in todas.skip(1)) {
       expect(js.take(h.inicio.length), h.inicio);
@@ -37,6 +37,15 @@ void main() {
     expect(hijas[h.inicio.join(' ')], hasLength(3)); // responden las negras
     for (final MapEntry(key: k, value: v) in hijas.entries) {
       if (jugarTodas(k.split(' ')).turn == Side.white) expect(v, hasLength(1), reason: k);
+    }
+    // La mejor de Stockfish y tus rivales reales; sin ejemplos humanos, solo dos.
+    for (final MapEntry(key: k, value: v) in hijas.entries) {
+      final js = k.split(' '), p = jugarTodas(js);
+      if (p.turn == Side.white || js.length - h.inicio.length > 3) continue;
+      final x = (await b.pensado(epdDe(p)))!, humanas = (await b.arbolPropio(epdDe(p), mio: false)).map((f) => f['uci']).toSet();
+      expect(v, contains(x.lineas.first.uci), reason: k);
+      final permitidas = humanas.every((u) => u == x.lineas.first.uci) ? {x.lineas[0].uci, x.lineas[1].uci} : {x.lineas[0].uci, ...humanas};
+      expect(permitidas.containsAll(v), isTrue, reason: '$k: $v');
     }
     expect(todas.map((x) => x.length).reduce((a, b) => a > b ? a : b), h.inicio.length + 15);
     final reloj = Stopwatch()..start();
@@ -57,6 +66,15 @@ void main() {
     final js = await b.recorrer(Libro('x', 'x', h.inicio, Side.white, 0), motor: m, ms: 30, msCritico: 60).map((x) => x.$2)
         .where((x) => x.length == h.inicio.length + 1).map((x) => x.last).toList();
     expect(js, contains(humanas.first));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('sin partidas tuyas en la posición, el rival solo tiene las dos mejores de Stockfish', () async {
+    const raro = ['a2a4', 'h7h5', 'a1a3']; // nadie te la ha jugado
+    expect(await b.arbolPropio(epdDe(jugarTodas(raro)), mio: false), isEmpty);
+    final r = await b.recorrer(const Libro('r', 'r', raro, Side.white, 0), motor: m, ms: 30, msCritico: 60)
+        .map((x) => x.$2).toList();
+    final x = (await b.pensado(epdDe(jugarTodas(raro))))!;
+    expect(r.where((js) => js.length == 4).map((js) => js.last).toSet(), {x.lineas[0].uci, x.lineas[1].uci});
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('con negras es al revés: una rama tuya y tres de las blancas', () async {

@@ -12,9 +12,9 @@ const msLibro = 5000, msLibroCritico = 30000;
 /// Poda asimétrica: en tu turno, una sola rama, la mejor; en el del rival, tantas respuestas como diga
 /// cada tamaño en su 1.ª, 2.ª… 8.ª jugada. Todos llegan a 8 jugadas de cada bando.
 const tamanos = [
-  ('Rápido', [3, 3, 1, 1, 1, 1, 1, 1], 'Tres respuestas en sus 2 primeras jugadas y luego la principal.'),
-  ('Completo', [3, 3, 3, 2, 2, 1, 1, 1], 'Tres respuestas en sus 3 primeras jugadas, dos en las 2 siguientes.'),
-  ('Total', [3, 3, 3, 3, 3, 3, 3, 3], 'Tres respuestas en cada jugada.'),
+  ('Rápido', [3, 3, 1, 1, 1, 1, 1, 1], 'Hasta tres respuestas en sus 2 primeras jugadas y luego la principal.'),
+  ('Completo', [3, 3, 3, 2, 2, 1, 1, 1], 'Hasta tres respuestas en sus 3 primeras jugadas, dos en las 2 siguientes.'),
+  ('Total', [3, 3, 3, 3, 3, 3, 3, 3], 'Hasta tres respuestas en cada jugada.'),
 ];
 
 /// Posiciones que tendría sin transposiciones ni finales tempranos: es un tope.
@@ -106,9 +106,11 @@ extension Libros on Base {
   }
 
   /// Recorre el libro de lo más probable a lo menos y entrega cada posición lista: (cuántas van, su línea).
+  /// [alPensar] y [alAvanzar] cuentan en vivo qué posición se calcula y cómo va.
   /// Con [motor] calcula las que faltan; sin él se detiene en la primera que falte. El orden no cambia
   /// entre visitas, así que siempre se retoma donde iba.
-  Stream<(int, List<String>)> recorrer(Libro l, {Motor? motor, int ms = msLibro, int msCritico = msLibroCritico, void Function()? alTerminar}) async* {
+  Stream<(int, List<String>)> recorrer(Libro l, {Motor? motor, int ms = msLibro, int msCritico = msLibroCritico, void Function()? alTerminar,
+      void Function(List<String> linea, bool critica)? alPensar, void Function(List<Linea>)? alAvanzar}) async* {
     final hondo = 2 * l.anchos.length;
     // (peso, línea, evaluación esperada desde quien mueve: la de la posición anterior)
     final cola = <(double, List<String>, int?)>[(1, l.inicio, null)];
@@ -126,7 +128,8 @@ extension Libros on Base {
       for (final t in [ms, msCritico]) {
         if (x != null && (x.ms >= t || (t == msCritico && !_critica(p, x.lineas, esperada)))) continue;
         if (motor == null) return;
-        await recordar(epd, await motor.analizar(p.fen, ms: t), t);
+        alPensar?.call(js, t == msCritico);
+        await recordar(epd, await motor.analizar(p.fen, ms: t, alAvanzar: alAvanzar), t);
         x = await pensado(epd);
       }
       await db.insert('book_positions', {'book_id': l.id, 'epd': epd}, conflictAlgorithm: ConflictAlgorithm.ignore);
@@ -151,8 +154,8 @@ extension Libros on Base {
     return Rasgos.de(p, a.uci).sacrificio >= 2 || (v - victoria(ls[1].cp) >= 12 && !esRecaptura(p, a.uci));
   }
 
-  /// Hacia dónde sigue el libro y con qué peso. En tu turno, solo la mejor. En el del rival, la mejor y
-  /// las que más te juegan de verdad; si tus partidas no llegan ahí, las siguientes de Stockfish.
+  /// Hacia dónde sigue el libro y con qué peso. En tu turno, solo la mejor. En el del rival, la mejor de
+  /// Stockfish y las que más te juegan en tus partidas; donde no hay ejemplos, solo las dos mejores de Stockfish.
   Future<Map<String, double>> _ramas(Libro l, List<String> js, Position p, Pensado x, int ancho) async {
     final mio = p.turn == l.lado, mejor = x.lineas.first.uci;
     final propias = await arbolPropio(epdDe(p), mio: mio); // tus partidas con ese mismo bando
@@ -162,8 +165,8 @@ extension Libros on Base {
       final habito = propias.firstOrNull?['uci'] as String?;
       return {curso != null && habito != null && !js.contains(curso.firma) ? habito : mejor: 1};
     }
-    final humanas = [for (final f in propias) if ((f['n'] as int) >= 2) f['uci'] as String];
-    final elegidas = <String>{mejor, ...humanas.where((u) => u != mejor).take(ancho - 1), ...x.lineas.map((y) => y.uci)}.take(ancho).toList();
+    final humanas = [for (final f in propias) if (f['uci'] != mejor) f['uci'] as String].take(ancho - 1);
+    final elegidas = [mejor, ...humanas, if (humanas.isEmpty && ancho > 1 && x.lineas.length > 1) x.lineas[1].uci];
     int veces(String u) => propias.where((f) => f['uci'] == u).firstOrNull?['n'] as int? ?? 0;
     final total = elegidas.fold(0, (s, u) => s + veces(u));
     return {for (final u in elegidas) u: (1 / elegidas.length + (total == 0 ? 1 / elegidas.length : veces(u) / total)) / 2};

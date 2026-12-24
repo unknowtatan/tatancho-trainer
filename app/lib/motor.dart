@@ -39,11 +39,12 @@ class Motor {
 
   /// Envía órdenes y junta la salida hasta la línea que cumple [fin].
   Future<List<String>> _hasta(List<String> ordenes, bool Function(String) fin,
-      {Duration limite = const Duration(seconds: 40)}) async {
+      {Duration limite = const Duration(seconds: 40), void Function(String)? cada}) async {
     final c = Completer<List<String>>();
     final lineas = <String>[];
     _oyente = (l) {
       lineas.add(l);
+      cada?.call(l);
       if (fin(l) && !c.isCompleted) c.complete(lineas);
     };
     _alFallar = (e) {
@@ -89,29 +90,35 @@ class Motor {
   static final _info = RegExp(r'depth (\d+) .*?multipv (\d+) score (cp|mate) (-?\d+) .*? pv (.+)$');
 
   Future<List<Linea>> analizar(String fen,
-          {int multipv = 3, int ms = 700, List<String> solo = const []}) =>
+          {int multipv = 3, int ms = 700, List<String> solo = const [], void Function(List<Linea>)? alAvanzar}) =>
       _enFila(() async {
         await _asegurar();
         _cortada = false;
-        final salida = await _hasta([
+        final porRango = <int, Linea>{};
+        List<Linea> orden() => porRango.values.toList()..sort((a, b) => b.cp.compareTo(a.cp));
+        final aviso = Stopwatch()..start();
+        await _hasta([
           'setoption name UCI_LimitStrength value false',
           'setoption name MultiPV value ${solo.isEmpty ? multipv : solo.length}',
           'position fen $fen',
           'go movetime $ms${solo.isEmpty ? '' : ' searchmoves ${solo.join(' ')}'}',
-        ], (l) => l.startsWith('bestmove'), limite: Duration(milliseconds: ms + 40000));
-        if (_cortada) throw const BusquedaCortada();
-        final porRango = <int, Linea>{};
-        for (final l in salida) {
-          if (!l.startsWith('info ') || l.contains('bound ')) continue;
+        ], (l) => l.startsWith('bestmove'), limite: Duration(milliseconds: ms + 40000), cada: (l) {
+          if (!l.startsWith('info ') || l.contains('bound ')) return;
           final m = _info.firstMatch(l);
-          if (m == null) continue;
+          if (m == null) return;
           final v = int.parse(m[4]!);
           final cp = m[3] == 'cp' ? v : (v > 0 ? 10000 - v : -10000 - v);
           final pv = m[5]!.trim();
           porRango[int.parse(m[2]!)] =
               Linea(pv.split(' ').first, cp, pv.split(' ').take(8).join(' '), int.parse(m[1]!));
-        }
-        return porRango.values.toList()..sort((a, b) => b.cp.compareTo(a.cp));
+          // Para verlo pensar basta con unas pocas novedades por segundo.
+          if (alAvanzar != null && aviso.elapsedMilliseconds >= 250) {
+            aviso.reset();
+            alAvanzar(orden());
+          }
+        });
+        if (_cortada) throw const BusquedaCortada();
+        return orden();
       });
 
   /// Analiza y garantiza que [jugada] aparezca, aunque no esté entre las mejores.

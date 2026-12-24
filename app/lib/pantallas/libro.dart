@@ -7,12 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import '../ajedrez.dart';
 import '../app.dart';
 import '../libro.dart';
+import '../motor.dart';
 import '../tablero.dart';
 import '../tema.dart';
 import 'analisis.dart';
 
 /// Segundos por posición: 5 más las críticas a 30. Se ajusta con lo medido mientras calcula.
-const _segundos = 10.0;
+const _segundos = 8.0;
 String _tiempo(int posiciones, [double segundos = _segundos]) {
   final min = (posiciones * segundos / 60).ceil();
   return min < 60 ? '$min min' : '${(min / 60).toStringAsFixed(min < 600 ? 1 : 0).replaceFirst('.', ',')} h';
@@ -35,7 +36,7 @@ Future<void> mejorarLibro(BuildContext c, List<String> inicio, Side lado, {Rama?
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Txt('Libro con ${lado == Side.white ? 'blancas' : 'negras'}', t: 20, fuerte: true),
           const SizedBox(height: 4),
-          const Txt('Las próximas 8 jugadas. En tu turno, solo la mejor; en el del rival, la mejor y las más humanas. '
+          const Txt('Las próximas 8 jugadas. En tu turno, solo la mejor; en el del rival, la mejor de Stockfish y las 2 que más te juegan. '
               '5 segundos por jugada y 30 en las críticas.', t: 14, suave: true),
           for (final (i, t) in tamanos.indexed)
             Tarjeta(
@@ -151,6 +152,9 @@ class _PantallaLibroState extends State<PantallaLibro> {
   int _desde = 0; // cuántas había al empezar a medir
   List<String>? _ultima; // la línea que se acaba de guardar
   Pensado? _aqui;
+  (List<String>, bool)? _piensa; // lo que Stockfish calcula ahora y si es crítica
+  List<Linea> _parcial = const [];
+  bool _vivo = false; // el tablero sigue al motor; mover una pieza lo suelta
   String? _fallo;
 
   @override
@@ -171,18 +175,21 @@ class _PantallaLibroState extends State<PantallaLibro> {
       _fallo = null;
       _listo = false;
       _n = _desde = n;
+      _vivo = true;
     });
     _reloj..reset()..start();
     var fin = false;
     pantallaDespierta(true);
-    _trabajo = App.i.base.recorrer(_l, motor: App.i.motor, alTerminar: () => fin = true).listen(
+    _trabajo = App.i.base.recorrer(_l, motor: App.i.motor, alTerminar: () => fin = true, alPensar: _alPensar, alAvanzar: (ls) {
+      if (mounted && _trabajo != null) setState(() => _parcial = ls);
+    }).listen(
       (x) {
         if (x.$1 <= _n) return; // lo que ya estaba guardado
         setState(() {
           _n = x.$1;
           _ultima = x.$2;
         });
-        if (_aqui == null) _leer();
+        if (!_vivo && _aqui == null) _leer();
       },
       onError: (Object e) {
         _pausar();
@@ -191,6 +198,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
       onDone: () => setState(() {
         _trabajo = null;
         _listo = fin;
+        _soltar();
         pantallaDespierta(false);
       }),
       cancelOnError: true,
@@ -204,6 +212,34 @@ class _PantallaLibroState extends State<PantallaLibro> {
     _trabajo = null;
     App.i.motor.detener();
     pantallaDespierta(false);
+    _soltar();
+  }
+
+  void _alPensar(List<String> js, bool critica) {
+    if (!mounted) return;
+    setState(() {
+      _piensa = (js, critica);
+      _parcial = const [];
+      if (_vivo) _seguir();
+    });
+  }
+
+  /// Pone en el tablero la posición que se está calculando.
+  void _seguir() {
+    _vivo = true;
+    final js = _piensa?.$1;
+    if (js == null) return;
+    _js..clear()..addAll(js);
+    _t.poner(jugarTodas(_js), ultima: _js.lastOrNull, quien: PlayerSide.both, animar: false);
+  }
+
+  /// Deja el tablero donde está y vuelve a mostrar lo guardado.
+  void _soltar() {
+    _vivo = false;
+    _piensa = null;
+    _parcial = const [];
+    _aqui = null;
+    if (mounted) _leer();
   }
 
   @override
@@ -222,7 +258,10 @@ class _PantallaLibroState extends State<PantallaLibro> {
     App.i.tacto();
     _js..clear()..addAll(js);
     _t.poner(jugarTodas(_js), ultima: _js.lastOrNull, quien: PlayerSide.both);
-    setState(() => _aqui = null);
+    setState(() {
+      _aqui = null;
+      _vivo = false;
+    });
     _leer();
   }
 
@@ -258,7 +297,8 @@ class _PantallaLibroState extends State<PantallaLibro> {
   @override
   Widget build(BuildContext context) {
     final p = Tema.de(context), listo = _listo, activo = _trabajo != null;
-    final mio = _t.pos.turn == _l.lado, mejor = _aqui?.lineas.firstOrNull;
+    final vivo = _vivo && _piensa != null, lineas = vivo ? _parcial : _aqui?.lineas ?? const <Linea>[];
+    final mio = _t.pos.turn == _l.lado, mejor = lineas.firstOrNull;
     return Pagina(
       titulo: _l.nombre,
       acciones: [IconButton(tooltip: 'Quitar libro', onPressed: _quitar, icon: Icon(Icons.delete_outline, color: p.texto))],
@@ -273,11 +313,18 @@ class _PantallaLibroState extends State<PantallaLibro> {
             const SizedBox(height: 10),
             Txt(lineaSan(Chess.initial, _js), t: 14, suave: true),
             const SizedBox(height: 8),
-            if (_aqui == null)
+            if (vivo) ...[
+              Row(children: [
+                const Etiqueta('En vivo', Color(0xFFE5484D)), const SizedBox(width: 8),
+                Expanded(child: Txt(_piensa!.$2 ? 'Jugada crítica: la piensa 30 segundos' : 'Stockfish piensa 5 segundos', fuerte: true)),
+              ]),
+              const SizedBox(height: 4),
+            ],
+            if (!vivo && _aqui == null)
               Txt(activo ? 'Stockfish todavía no llega aquí.' : 'Esta posición no está en el libro.', suave: true)
             else ...[
               Txt(mio ? 'Te toca a ti' : 'Le toca a tu rival', fuerte: true),
-              for (final x in _aqui!.lineas)
+              for (final x in lineas)
                 InkWell(
                   onTap: () => _mover([..._js, x.uci]),
                   child: Padding(
@@ -289,7 +336,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
                     ]),
                   ),
                 ),
-              Txt('${(_aqui!.ms / 1000).round()} segundos, profundidad ${mejor!.profundidad}. La cifra va siempre desde tu lado.', t: 12, suave: true),
+              Txt('${vivo ? '' : '${(_aqui!.ms / 1000).round()} segundos, '}profundidad ${mejor?.profundidad ?? 0}. La cifra va siempre desde tu lado.', t: 12, suave: true),
             ],
             Tarjeta(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -297,7 +344,11 @@ class _PantallaLibroState extends State<PantallaLibro> {
                     : '$_n de hasta ${_l.tope} posiciones · faltan unas ${_tiempo(_l.tope - _n, _ritmo)}', fuerte: true),
                 const SizedBox(height: 8),
                 Barra(listo ? 1 : _n / _l.tope, color: p.acento),
-                if (_ultima != null) ...[
+                if (activo && !vivo) ...[
+                  const SizedBox(height: 10),
+                  Boton('Ver en vivo', () => setState(_seguir), principal: false, icono: Icons.visibility),
+                ],
+                if (_ultima != null && !vivo) ...[
                   const SizedBox(height: 8),
                   Txt('Última guardada: ${lineaSan(Chess.initial, _ultima!)}', t: 12, suave: true),
                 ],

@@ -39,6 +39,19 @@ void main() {
     await esperar();
     expect(find.text('Pausar'), findsOneWidget);
     expect(find.textContaining('6 de hasta 124'), findsOneWidget);
+    // En vivo: el tablero va a la posición que calcula y se ven las líneas a medio pensar.
+    expect(find.text('En vivo'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'profundidad [1-9]')), findsOneWidget);
+    expect(find.text(lineaSan(Chess.initial, h.inicio)), findsNothing);
+    // Explorar por cuenta propia lo suelta, y se puede volver.
+    await t.tap(find.text('Atrás'));
+    await esperar();
+    expect(find.text('En vivo'), findsNothing);
+    await t.ensureVisible(find.text('Ver en vivo'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ver en vivo'));
+    await t.pump();
+    expect(find.text('En vivo', skipOffstage: false), findsOneWidget);
     await t.tap(find.text('Pausar'));
     await t.pump();
     expect(find.text('Seguir calculando'), findsOneWidget);
