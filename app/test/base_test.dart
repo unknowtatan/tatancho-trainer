@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tatancho_trainer/ajedrez.dart';
 import 'package:tatancho_trainer/base.dart';
 
 import 'ayudas.dart';
@@ -107,5 +108,39 @@ void main() {
     expect((await nueva.rendimiento('halloween', 'bullet'))!.partidas, greaterThan(500));
     expect(await nueva.db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     await nueva.db.close();
+  });
+
+  test('cada apertura se estudia solo con el bando elegido', () async {
+    Future<Set<String>> lados(String curso) async => {
+          for (var i = 0; i < 12; i++)
+            for (final l in await b.sesion(apertura: curso, n: 20)) l.epd.split(' ')[1]
+        };
+    Future<int> total(String c) async => (await b.aperturas()).firstWhere((a) => a['id'] == c)['total'] as int;
+    // Los cuatro cursos nacen con blancas: ni una lección como rival.
+    for (final r in ramas) {
+      expect(await b.bando(r.slug), 'w');
+      expect(await lados(r.slug), {'w'}, reason: r.slug);
+    }
+    final blancas = await total('halloween');
+    expect((await b.avanceCurso('halloween')).fold(0, (s, x) => s + x.$1), blancas);
+    // Tampoco aparecen en la sesión general ni en los demás modos.
+    for (final modo in [null, 'refutacion', 'idolos']) {
+      for (final l in await b.sesion(modo: modo, n: 400)) {
+        if (ramas.any((r) => r.slug == l.aperturaId)) expect(l.epd.split(' ')[1], 'w');
+      }
+    }
+    final negra = (await b.db.rawQuery("SELECT l.id FROM lessons l JOIN positions p ON p.id=l.position_id "
+        "WHERE l.opening_id='halloween' AND p.side='b' AND l.active=1 LIMIT 1")).single['id'];
+    await b.db.insert('srs_progress', {'lesson_id': negra, 'box': 2, 'due_day': hoy, 'reps': 1});
+    expect((await b.resumen()).pendientes, 0);
+    // Se puede cambiar, y lo aprendido del otro lado seguía ahí.
+    await b.ponerBando('halloween', 'b');
+    expect(await lados('halloween'), {'b'});
+    expect((await b.resumen()).pendientes, 1);
+    final negras = await total('halloween');
+    await b.ponerBando('halloween', 'ambos');
+    expect(await total('halloween'), blancas + negras);
+    // Las demás aperturas siguen con los dos bandos hasta que elijas.
+    expect(await b.bando('francesa'), 'ambos');
   });
 }

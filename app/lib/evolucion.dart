@@ -255,7 +255,7 @@ class Evolucion {
   Future<int> profundizar({int max = 5, int cajaMinima = 3, Avance? avance}) async {
     final filas = await base.db.rawQuery(
         "SELECT l.*, p.epd, s.box FROM lessons l JOIN positions p ON p.id=l.position_id "
-        "JOIN srs_progress s ON s.lesson_id=l.id WHERE l.active=1 AND s.deepened=0 AND s.box>=? "
+        "JOIN srs_progress s ON s.lesson_id=l.id WHERE l.active=1 AND ${Base.delBando} AND s.deepened=0 AND s.box>=? "
         "AND l.mode IN ('mejorar','idolos') ORDER BY s.box DESC, l.priority DESC LIMIT ?",
         [cajaMinima, max]);
     var creadas = 0;

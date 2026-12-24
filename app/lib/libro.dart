@@ -123,7 +123,7 @@ extension Libros on Base {
   /// Lecciones activas de tu lado que hoy enseñan lo que dice el libro.
   Future<int> leccionesDelLibro(String id) async => Sqflite.firstIntValue(await db.rawQuery(
       "SELECT COUNT(*) FROM lessons l JOIN positions p ON p.id=l.position_id JOIN book_positions b ON b.epd=p.epd "
-      "WHERE b.book_id=? AND l.active=1 AND l.mode='mejorar'", [id])) ?? 0;
+      "WHERE b.book_id=? AND l.active=1 AND l.mode='mejorar' AND ${Base.delBando}", [id])) ?? 0;
 
   /// Cuántas posiciones tiene y si ya está completo.
   Future<(int, bool)> avanceLibro(Libro l) async {

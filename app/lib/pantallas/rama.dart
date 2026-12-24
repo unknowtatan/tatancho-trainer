@@ -29,6 +29,7 @@ class _PantallaRamaState extends State<PantallaRama> {
   List<Map<String, Object?>> _op = const [];
   Map<String, Rendimiento?> _elo = const {};
   List<(int, int, int)> _unidades = const [];
+  String _bando = 'w';
 
   bool get _mio => _t.pos.turn == Side.white;
 
@@ -49,11 +50,12 @@ class _PantallaRamaState extends State<PantallaRama> {
   Future<void> _leerMarcas() async {
     final b = App.i.base, s = widget.rama.slug;
     final e = {for (final v in ['bullet', 'blitz']) v: await b.rendimiento(s, v)};
-    final l = await b.avanceCurso(s);
+    final l = await b.avanceCurso(s), bando = await b.bando(s);
     if (!mounted) return;
     setState(() {
       _elo = e;
       _unidades = l;
+      _bando = bando;
     });
   }
 
@@ -161,7 +163,13 @@ class _PantallaRamaState extends State<PantallaRama> {
               ]),
             ),
             const SizedBox(height: 8),
-            const Txt('Unidades', t: 17, fuerte: true),
+            Row(children: [
+              const Expanded(child: Txt('Unidades', t: 17, fuerte: true)),
+              Boton('Estudias: ${bandos[_bando]!.toLowerCase()}', () async {
+                await elegirBando(context, widget.rama.slug, widget.rama.nombre);
+                _leerMarcas();
+              }, principal: false, icono: Icons.swap_vert),
+            ]),
             for (final (i, x) in _unidades.indexed)
               if (x.$1 > 0)
                 Tarjeta(

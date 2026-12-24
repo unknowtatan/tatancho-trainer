@@ -55,7 +55,10 @@ Future<void> mejorarLibro(BuildContext c, List<String> inicio, Side lado, {Rama?
       ),
     ),
   );
-  if (n == null || !c.mounted) return;
+  if (n == null) return;
+  // Pedir un libro con el otro color es elegir estudiarlo también: sus lecciones no quedan ocultas.
+  final apertura = curso?.slug ?? await App.i.evolucion.aperturaDe(inicio), b = await App.i.base.bando(apertura);
+  if (b != 'ambos' && b != (lado == Side.white ? 'w' : 'b')) await App.i.base.ponerBando(apertura, 'ambos');
   final l = await App.i.base.guardarLibro(Libro(id, nombre, inicio, lado, n));
   if (c.mounted) await Navigator.push(c, MaterialPageRoute<void>(builder: (_) => PantallaLibro(l, calcular: true)));
 }
@@ -285,7 +288,10 @@ class _PantallaLibroState extends State<PantallaLibro> {
   }
 
   /// Segundos por posición de esta tanda; antes de tener datos, la estimación general.
-  double get _ritmo => _n - _desde < 5 ? _segundos : _reloj.elapsedMilliseconds / 1000 / (_n - _desde);
+  // En pausa no hay nada que medir, y ninguna posición nueva toma menos de 5 segundos.
+  double get _ritmo => _trabajo == null || _n - _desde < 5
+      ? _segundos
+      : (_reloj.elapsedMilliseconds / 1000 / (_n - _desde)).clamp(msLibro / 1000, double.infinity);
 
   Future<void> _quitar() async {
     final nav = Navigator.of(context);

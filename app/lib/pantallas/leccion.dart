@@ -20,6 +20,35 @@ const titulosModo = {
 };
 
 /// Abre una sesión con los filtros dados, o avisa si no hay lecciones.
+const bandos = {'w': 'Blancas', 'b': 'Negras', 'ambos': 'Ambos'};
+
+/// Con qué bando estudias una apertura: solo salen lecciones de ese lado.
+Future<void> elegirBando(BuildContext c, String apertura, String nombre) async {
+  final ahora = await App.i.base.bando(apertura);
+  if (!c.mounted) return;
+  final b = await showModalBottomSheet<String>(
+    context: c,
+    builder: (c) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Txt('$nombre: ¿con qué bando?', t: 20, fuerte: true),
+          const SizedBox(height: 4),
+          const Txt('Solo te saldrán lecciones de ese lado. Lo que ya aprendiste del otro se conserva.', t: 14, suave: true),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final MapEntry(:key, :value) in bandos.entries)
+              Boton(value, () => Navigator.pop(c, key), principal: key == ahora),
+          ]),
+        ]),
+      ),
+    ),
+  );
+  if (b == null) return;
+  await App.i.base.ponerBando(apertura, b);
+  App.i.refrescar();
+}
+
 Future<void> abrirSesion(BuildContext c, {String? modo, String? apertura, int? unidad, String? rival, String? lado}) async {
   final ls = await App.i.base.sesion(modo: modo, apertura: apertura, unidad: unidad, rival: rival, lado: lado);
   if (!c.mounted) return;

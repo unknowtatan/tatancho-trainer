@@ -188,9 +188,14 @@ class Progreso extends StatelessWidget {
             Row(children: [
               Expanded(child: Txt(a['name'] as String, t: 16, fuerte: true)),
               if (a['is_core'] == 1) Etiqueta('Tu arma', p.rojo),
+              if (a['bandos'] == 2)
+                TextButton(
+                  onPressed: () => elegirBando(context, a['id'] as String, a['name'] as String),
+                  child: Txt('${bandos[a['bando']]}', t: 13, fuerte: true, color: p.primario),
+                ),
             ]),
             const SizedBox(height: 10),
-            Barra((a['cajas'] as int) / (5 * (a['total'] as int)), color: a['is_core'] == 1 ? p.rojo : null),
+            Barra(a['total'] == 0 ? 0 : (a['cajas'] as int) / (5 * (a['total'] as int)), color: a['is_core'] == 1 ? p.rojo : null),
             const SizedBox(height: 6),
             Txt('${a['vistas']} de ${a['total']} vistas · ${a['dominadas']} dominadas', t: 13, suave: true),
           ]),

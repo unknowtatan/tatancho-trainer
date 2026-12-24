@@ -55,6 +55,9 @@ void main() {
     await t.tap(find.text('Pausar'));
     await t.pump();
     expect(find.text('Seguir calculando'), findsOneWidget);
+    // En pausa el tiempo restante no puede caer a cero.
+    expect(find.textContaining('faltan unas'), findsOneWidget);
+    expect(find.textContaining('faltan unas 0'), findsNothing);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 2)); // vence la espera del motor en el reloj simulado
     m.cerrar();

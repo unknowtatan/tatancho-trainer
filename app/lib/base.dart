@@ -173,12 +173,23 @@ class Base {
 
   // ------------------------------------------------------------------ lecciones
 
+  /// Solo el bando que estudias en cada apertura. En tus cursos, si no eliges, son las blancas.
+  /// Lo que preparas contra un rival y las líneas que armas ya traen su color elegido.
+  static final delBando = "(l.kind IN ('rival','propia') OR ${_bando('l.opening_id')} IN ('ambos',p.side))";
+  static String _bando(String id) => "COALESCE((SELECT value FROM meta WHERE key='bando:'||$id),"
+      "CASE WHEN $id IN (${ramas.map((r) => "'${r.slug}'").join(',')}) THEN 'w' ELSE 'ambos' END)";
+
+  /// 'w', 'b' o 'ambos'.
+  Future<String> bando(String apertura) async =>
+      await meta('bando:$apertura') ?? (ramas.any((r) => r.slug == apertura) ? 'w' : 'ambos');
+  Future<void> ponerBando(String apertura, String b) => ponerMeta('bando:$apertura', b);
+
   static const _sel = 'SELECT l.*, p.epd, o.name AS opening_name, s.box '
       'FROM lessons l JOIN positions p ON p.id=l.position_id '
       'LEFT JOIN openings o ON o.id=l.opening_id LEFT JOIN srs_progress s ON s.lesson_id=l.id ';
 
   Future<List<Leccion>> _lecciones(String donde, List<Object?> args) async =>
-      (await db.rawQuery('$_sel WHERE l.active=1 AND $donde', args)).map(Leccion.new).toList();
+      (await db.rawQuery('$_sel WHERE l.active=1 AND $delBando AND $donde', args)).map(Leccion.new).toList();
 
   /// Una sesión corta: primero lo vencido (lo que más fallas va antes), luego material nuevo.
   Future<List<Leccion>> sesion(
@@ -265,7 +276,8 @@ class Base {
         dias.where((x) => x['day'] == d).map((x) => x[c] as int).firstOrNull ?? 0;
     Future<int> contar(String q, [List<Object?> a = const []]) async =>
         Sqflite.firstIntValue(await db.rawQuery(q, a)) ?? 0;
-    const unida = 'SELECT COUNT(*) FROM srs_progress s JOIN lessons l ON l.id=s.lesson_id WHERE l.active=1';
+    final visibles = 'JOIN positions p ON p.id=l.position_id WHERE l.active=1 AND $delBando';
+    final unida = 'SELECT COUNT(*) FROM srs_progress s JOIN lessons l ON l.id=s.lesson_id $visibles';
     return Resumen(
       racha: racha,
       xpHoy: campo(hoy, 'xp'),
@@ -273,10 +285,10 @@ class Base {
       pendientes: await contar('$unida AND s.due_day<=?', [hoy]),
       vistas: await contar(unida),
       dominadas: await contar('$unida AND s.box>=4'),
-      total: await contar('SELECT COUNT(*) FROM lessons WHERE active=1'),
+      total: await contar('SELECT COUNT(*) FROM lessons l $visibles'),
       porModo: {
         for (final r in await db.rawQuery(
-            'SELECT mode, COUNT(*) n FROM lessons WHERE active=1 GROUP BY mode'))
+            'SELECT l.mode, COUNT(*) n FROM lessons l $visibles GROUP BY l.mode'))
           r['mode'] as String: r['n'] as int
       },
       curso: await meta('curso') ?? '',
@@ -287,9 +299,10 @@ class Base {
   }
 
   Future<List<Map<String, Object?>>> aperturas() => db.rawQuery(
-      'SELECT o.id, o.name, o.is_core, COUNT(*) total, COUNT(s.lesson_id) vistas, '
-      'COALESCE(SUM(s.box),0) cajas, COALESCE(SUM(s.box>=4),0) dominadas '
-      'FROM lessons l JOIN openings o ON o.id=l.opening_id LEFT JOIN srs_progress s ON s.lesson_id=l.id '
+      'SELECT o.id, o.name, o.is_core, ${_bando('o.id')} bando, SUM($delBando) total, '
+      'SUM($delBando AND s.box IS NOT NULL) vistas, COALESCE(SUM(CASE WHEN $delBando THEN s.box END),0) cajas, '
+      'COALESCE(SUM($delBando AND s.box>=4),0) dominadas, COUNT(DISTINCT p.side) bandos '
+      'FROM lessons l JOIN openings o ON o.id=l.opening_id JOIN positions p ON p.id=l.position_id LEFT JOIN srs_progress s ON s.lesson_id=l.id '
       'WHERE l.active=1 GROUP BY o.id ORDER BY o.is_core DESC, total DESC');
 
   Future<List<Map<String, Object?>>> lineasMotor(String epd) => db.rawQuery(
@@ -311,7 +324,7 @@ class Base {
           await db.rawQuery(
               'SELECT COUNT(*) t, COUNT(s.lesson_id) v, COALESCE(SUM(s.box>=4),0) d FROM lessons l '
               'JOIN positions p ON p.id=l.position_id LEFT JOIN srs_progress s ON s.lesson_id=l.id '
-              'WHERE l.active=1 AND l.opening_id=? AND p.ply BETWEEN ? AND ?',
+              'WHERE l.active=1 AND $delBando AND l.opening_id=? AND p.ply BETWEEN ? AND ?',
               [apertura, desde, hasta]).then((r) => (r.first['t'] as int, r.first['v'] as int, r.first['d'] as int))
       ];
 
