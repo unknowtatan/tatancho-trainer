@@ -24,11 +24,11 @@ Future<void> analizarUltima(BuildContext c) async {
   if (!c.mounted) return;
   final r = await conAvance(c, (a) {
     a('Trayendo tu última partida', null);
-    return App.i.api.partidas(yo, max: 1, cortas: true, completas: true);
+    return App.i.evolucion.misPartidas(App.i.api, max: 1, cortas: true, completas: true);
   });
   if (r == null || !nav.mounted) return; // el aviso de error ya se mostró
   if (r.isEmpty) {
-    if (c.mounted) aviso(c, 'Tu última partida no es de ajedrez estándar. Elige otra en el Laboratorio.');
+    if (c.mounted) aviso(c, App.i.local ? 'Primero juega una partida: la analizamos juntos.' : 'Tu última partida no es de ajedrez estándar. Elige otra en el Laboratorio.');
     return;
   }
   nav.push(MaterialPageRoute<void>(builder: (_) => PantallaRevision(Partida.deLichess(r.first, yo))));
@@ -66,8 +66,8 @@ class _ElegirPartidaState extends State<ElegirPartida> {
     if (!mounted) return;
     if (u != null) setState(() => _yo = u);
     final r = await conAvance(context, (a) {
-      a('Buscando tus partidas en Lichess', null);
-      return App.i.api.partidas(_yo, max: 20, cortas: true, completas: true);
+      a('Buscando tus partidas', null);
+      return App.i.evolucion.misPartidas(App.i.api, max: 20, cortas: true, completas: true);
     });
     if (r != null && mounted) setState(() => _recientes = r);
   }
@@ -99,7 +99,7 @@ class _ElegirPartidaState extends State<ElegirPartida> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Txt('Tus partidas recientes', t: 18, fuerte: true),
             const SizedBox(height: 4),
-            Txt('Las últimas 20 de $_yo en Lichess. Solo la descarga usa internet; el análisis corre en el celular.', t: 14, suave: true),
+            Txt('Las últimas 20 de $_yo. El análisis corre en el celular, sin internet.', t: 14, suave: true),
             const SizedBox(height: 12),
             Boton(_recientes == null ? 'Traer mis últimas 20' : 'Volver a buscar', _traer,
                 icono: Icons.cloud_download_outlined, principal: _recientes == null),

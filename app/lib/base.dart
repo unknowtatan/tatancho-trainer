@@ -114,7 +114,7 @@ class Base {
             await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
           }
         }
-        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves', 'exercise_level', 'exercise_log', 'checkins', 'activity', 'advantages']) {
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves', 'exercise_level', 'exercise_log', 'checkins', 'activity', 'advantages', 'played_games', 'skill_start', 'rewards', 'local_games']) {
           await traer(x);
         }
         await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");
@@ -184,8 +184,9 @@ class Base {
       await meta('ajeno') != '1' && (await meta('lichess_user') ?? '').toLowerCase() == u.toLowerCase();
 
   /// Deja la app lista para [u]. Si no es quien trae el paquete, se va todo lo que hablaba de esa persona.
-  Future<void> empezarCon(String u) async {
-    final propio = await esDelPaquete(u);
+  /// Con [local] entrena alguien sin Lichess: aunque se llame igual, no hereda la historia del paquete.
+  Future<void> empezarCon(String u, {bool local = false}) async {
+    final propio = !local && await esDelPaquete(u);
     await db.transaction((t) async {
       if (!propio) {
         await t.delete('moves', where: "source IN ('tatancho','rival')");
@@ -194,6 +195,7 @@ class Base {
         await ponerMetaEn(t, 'last_game_utc', '');
         await ponerMetaEn(t, 'ajeno', '1');
         await ponerMetaEn(t, 'lichess_user', u);
+        await ponerMetaEn(t, 'sin_lichess', local ? '1' : '0');
       }
       await ponerMetaEn(t, 'persona', u);
     });

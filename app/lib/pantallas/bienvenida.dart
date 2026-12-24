@@ -9,6 +9,7 @@ import 'inicio.dart' show conAvance;
 import 'libro.dart';
 import 'primer_rival.dart';
 import 'rivales.dart' show PantallaRival;
+import 'sin_lichess.dart';
 
 /// Lo primero al estrenar la app: saber a quién va a entrenar.
 class Bienvenida extends StatefulWidget {
@@ -55,6 +56,7 @@ class _BienvenidaState extends State<Bienvenida> {
       final n = (await api.usuario(u))['username'] as String? ?? u;
       await b.empezarCon(n);
       App.i.propio = false;
+      App.i.local = false;
       try {
         a('Trayendo tus partidas recientes', null);
         final ps = await api.partidas(n, max: 600, cortas: true, avance: (k) => a('$k partidas', k / 600));
@@ -109,10 +111,13 @@ class _BienvenidaState extends State<Bienvenida> {
             ),
             const SizedBox(height: 14),
             SizedBox(width: double.infinity, child: Boton('Empezar', _entrar)),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: Boton('No tengo Lichess', () => Navigator.push(context, MaterialPageRoute<void>(
+                builder: (_) => PantallaSinLichess(widget.alEntrar))), principal: false)),
             if (App.jugadores?.guardados.isNotEmpty ?? false)
               TextButton(onPressed: App.cerrarSesion, child: Txt('Abrir un jugador guardado', color: p.primario)),
             const SizedBox(height: 14),
-            const Txt('No pide contraseña. Lo que baja se queda en este celular.', t: 13, suave: true, centro: true),
+            const Txt('No pide contraseña ni crea cuentas. Lo que baja se queda en este celular.', t: 13, suave: true, centro: true),
           ]),
         ),
       ),

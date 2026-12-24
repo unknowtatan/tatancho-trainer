@@ -11,6 +11,7 @@ import 'base.dart';
 import 'errores.dart';
 import 'estilo.dart';
 import 'gente.dart';
+import 'perfil.dart';
 import 'libro.dart';
 import 'lichess.dart';
 import 'motor.dart';
@@ -311,6 +312,7 @@ class Evolucion {
 
   /// Trae tus partidas nuevas y convierte en lecciones los errores de apertura que más repites.
   Future<(int, int)> sincronizar(Lichess api, {Avance? avance}) async {
+    if (await base.sinLichess()) throw ErrorLichess('Conecta tu usuario de Lichess en Ajustes para traer tus partidas.');
     final yo = await base.meta('lichess_user') ?? 'Tatancho';
     final ultima = await base.meta('last_game_utc');
     final desde = ultima == null || ultima.trim().isEmpty
@@ -321,6 +323,26 @@ class Evolucion {
     final todas = await api.partidas(yo, desde: desde, max: 10000, cortas: true,
         avance: (n) => avance?.call('$n partidas nuevas', null));
     return incorporar(todas, yo, avance: avance);
+  }
+
+  /// Las partidas más recientes de quien entrena: de Lichess o, si no tiene cuenta, las que jugó aquí.
+  Future<List<PartidaLichess>> misPartidas(Lichess api, {required int max, bool cortas = false, bool completas = false, void Function(int)? avance}) async =>
+      await base.sinLichess()
+          ? (await base.partidasLocales(max)).where((g) => cortas || !g.corta).toList()
+          : await api.partidas(await base.meta('lichess_user') ?? 'Tatancho', max: max, cortas: cortas, completas: completas, avance: avance);
+
+  /// Conecta una cuenta de Lichess a quien empezó sin ella. Conserva todo su progreso.
+  Future<String> conectarLichess(Lichess api, String u, {Avance? avance}) async {
+    avance?.call('Buscando a $u en Lichess', null);
+    final n = (await api.usuario(u))['username'] as String? ?? u;
+    final ps = await api.partidas(n, max: 600, cortas: true, avance: (k) => avance?.call('$k partidas', k / 600));
+    for (final (k, v) in [('lichess_user', n), ('persona', n), ('sin_lichess', '0')]) {
+      await base.ponerMeta(k, v);
+    }
+    // Las medidas de antes usaban otra escala: el punto de partida se fija de nuevo.
+    await base.db.delete('skill_start');
+    await incorporar(ps, n, avance: avance);
+    return n;
   }
 
   /// Suma partidas ya descargadas: árbol, Elo por curso y lecciones con los errores recientes.
@@ -356,6 +378,7 @@ class Evolucion {
           break;
         }
       }
+      await Perfiles.anotarPartidas(t, todas, yo);
       final f = _utc(todas.map((p) => p.fecha).reduce((a, b) => a.isAfter(b) ? a : b));
       await Base.ponerMetaEn(t, 'last_game_utc', f);
     });
@@ -435,7 +458,7 @@ class Evolucion {
       if (ya.isNotEmpty) continue;
       if (await _guardarLeccion(
         p: r.antes, previas: js.sublist(0, r.indice), ls: p.lineas, modo: 'mejorar', tipo: 'alerta', fuente: 'tatancho',
-        clave: id, referencia: 'https://lichess.org/${g.id}', solucion: b.uci, jugada: r.uci,
+        clave: id, referencia: g.ritmo == 'local' ? null : 'https://lichess.org/${g.id}', solucion: b.uci, jugada: r.uci,
         aceptadas: [for (final y in sanas(p.lineas)) if (y.uci != r.uci) y.uci],
         apertura: apertura, prioridad: 130 + r.cede / 5, frecuencia: 1, rendimiento: g.puntos(yo),
         explicacion: 'En tu partida contra $rival (${f.day}/${f.month}/${f.year}) jugaste ${san(r.antes, r.uci)}: '
@@ -553,7 +576,7 @@ class Evolucion {
     final arbol = await _arbol(ps, nombre);
     (double, double)? h2h;
     try {
-      h2h = await api.historial(await base.meta('lichess_user') ?? 'Tatancho', nombre);
+      h2h = await base.sinLichess() ? null : await api.historial(await base.meta('lichess_user') ?? 'Tatancho', nombre);
     } on ErrorLichess {
       h2h = null; // sin historial el módulo funciona igual
     }
@@ -578,6 +601,10 @@ class Evolucion {
 
   /// Baja las partidas del rival contra quien usa la app. Devuelve cuántas hay.
   Future<int> traerDuelos(Lichess api, String rival, {Avance? avance}) async {
+    if (await base.sinLichess()) {
+      await _guardarDuelos(rival, rival, const []);
+      return 0;
+    }
     final yo = await base.meta('lichess_user') ?? 'Tatancho';
     avance?.call('Buscando sus partidas contra ti', null);
     final ps = await api.partidas(rival, max: 1000, cortas: true, contra: yo, avance: (n) => avance?.call('$n partidas contra ti', null));

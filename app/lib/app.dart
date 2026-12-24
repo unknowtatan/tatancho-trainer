@@ -12,6 +12,7 @@ import 'evolucion.dart';
 import 'jugadores.dart';
 import 'lichess.dart';
 import 'motor.dart';
+import 'perfil.dart' show Perfiles;
 import 'respaldo.dart';
 
 /// Lo que comparten todas las pantallas.
@@ -29,6 +30,7 @@ class App {
   final cambios = ValueNotifier(0);
   final tema = ValueNotifier('sistema');
   bool propio = true; // quien entrena es quien trae el paquete
+  bool local = false; // entrena sin cuenta de Lichess
   bool presentado = true; // falso solo al estrenar la app
   bool preguntar = true; // «¿qué pensaste?» antes de mostrar el análisis
   bool vibrar = true, sonar = true;
@@ -52,6 +54,7 @@ class App {
     i.presentado = await b.hayPersona();
     if (i.presentado) await anotarJugador();
     i.propio = await b.meta('ajeno') != '1';
+    i.local = await b.sinLichess();
     i.tema.value = await b.meta('tema') ?? 'sistema';
     i.preguntar = await b.meta('preguntar') != '0';
     i.vibrar = await b.meta('vibrar') != '0';

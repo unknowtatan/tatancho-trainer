@@ -1,7 +1,7 @@
 name: tatancho_trainer
 description: "Entrena tus aperturas de ataque con tus partidas y Stockfish, sin internet."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.4
@@ -30,4 +30,5 @@ flutter:
     - assets/ejercicios.txt
     - assets/version.txt
     - assets/gente.txt
+    - assets/partidas.txt
     - assets/STOCKFISH.txt

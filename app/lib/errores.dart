@@ -133,12 +133,15 @@ class Diagnostico {
 class Estudiada {
   Estudiada(Map<String, Object?> f)
       : puntos = (f['points'] as num).toDouble(), fin = f['ending'] as String, curso = f['course'] as String?,
+        ritmo = f['speed'] as String? ?? '', blancas = f['side'] != 'b',
         mejorCp = f['best_cp'] as int, ultimoCp = f['last_cp'] as int,
         jugadas = [
           for (final x in partir(f['moves'] as String))
             if (x.split(':') case [final a, final b, final c]) (Fase.values[int.parse(a)], double.parse(b), c == '1')
         ];
   final double puntos;
+  final String ritmo;
+  final bool blancas;
   final String fin;
   final String? curso;
   final int mejorCp, ultimoCp;

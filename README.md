@@ -38,6 +38,12 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
 - **Respuestas humanas del Halloween:** `assets/gente.txt` resume 45.212 partidas públicas de Lichess (CC0), solo con
   conteos. Completa el libro y el sparring donde faltan partidas tuyas. Se regenera con `pipeline/halloween_lichess.py`,
   `halloween_jugadas.py` y `halloween_arbol.py`, que necesitan `pyarrow`.
+- **Tu perfil:** un diagrama de araña con el Elo estimado en táctica, finales, apertura, medio juego y tu apertura más
+  jugada con cada color, frente a cuando empezaste. Apertura y medio juego se calibraron con partidas reales de blitz
+  (`pipeline/calibrar_fases.py`); en bullet lo que se cede por jugada no distingue niveles y no se estima.
+- **Tu caballo:** crece y se viste con lo que dominas. Cada curso y cada fortaleza da una prenda con tres estrellas.
+- **Sin cuenta de Lichess:** un nombre y un nivel bastan. Partidas contra diez niveles de rival que suben contigo, y de
+  cada una salen lecciones. En Ajustes se conecta Lichess después, sin perder el progreso.
 - **Varios jugadores:** cada persona tiene su propia base en el celular. En Ajustes, «Cambiar de jugador» cierra la
   sesión y permite abrir uno guardado o empezar con uno nuevo.
 - **Copia de seguridad:** guarda todo tu progreso en un archivo y lo recupera en otro teléfono, desde Ajustes.

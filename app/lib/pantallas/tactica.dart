@@ -29,7 +29,8 @@ Future<void> abrirTanda(BuildContext c, {Grupo? grupo, Motivo? motivo}) async {
 
 /// Examen inicial: 12 ejercicios que se ajustan a cada respuesta.
 Future<void> abrirExamen(BuildContext c) async {
-  final nav = Navigator.of(c), x = Examen(App.i.base, await App.i.coleccion());
+  final nav = Navigator.of(c), dicho = int.tryParse(await App.i.base.meta('nivel_dicho') ?? '') ?? 1400;
+  final x = Examen(App.i.base, await App.i.coleccion(), inicial: dicho);
   await nav.push(MaterialPageRoute<void>(builder: (_) => PantallaEjercicio(
       titulo: 'Examen inicial', total: Examen.total, examen: x, siguiente: x.siguiente,
       responder: (e, bien) async {

@@ -10,8 +10,10 @@ import 'cursos.dart';
 import 'estudio.dart';
 import 'leccion.dart';
 import 'libro.dart';
+import 'partida_nivel.dart';
 import 'plan.dart';
 import 'rama.dart';
+import 'sin_lichess.dart';
 import 'tactica.dart';
 import 'revision.dart';
 
@@ -70,9 +72,12 @@ class Inicio extends StatelessWidget {
           ),
         ]),
       ),
+      if (App.i.local) const PrimerosPasos(),
       const TarjetaPlan(),
       _fila(Icons.manage_search, p.ambar, 'Analizar mi última partida',
-          'La trae de Lichess y te explica jugada tras jugada.', () => analizarUltima(context)),
+          App.i.local ? 'La última que jugaste aquí, explicada jugada tras jugada.' : 'La trae de Lichess y te explica jugada tras jugada.', () => analizarUltima(context)),
+      _fila(Icons.sports_esports, p.azul, 'Jugar una partida', 'Contra un rival que sube de nivel contigo. Al terminar, aprendes de ella.',
+          () => PantallaPartidaNivel.abrir(context)),
       _fila(Icons.healing, p.rojo, 'Mis errores',
           r.errores == 0 ? 'Descubre por qué pierdes y entrena con tus propias partidas.' : 'Lo que más repites, convertido en lecciones.',
           () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaEstudio())),

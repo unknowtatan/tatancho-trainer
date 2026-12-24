@@ -174,7 +174,8 @@ List<Motivo> temasFlojos(Map<Motivo, Nivel> niv, List<Motivo> temas) {
 
 /// Examen que se ajusta a cada respuesta: 8 de táctica y 4 de finales. Da un punto de partida, no un Elo.
 class Examen {
-  Examen(this.base, this.c, {math.Random? azar}) : _azar = azar ?? math.Random();
+  Examen(this.base, this.c, {math.Random? azar, int inicial = 1400})
+      : _azar = azar ?? math.Random(), nivel = {Grupo.tactica: inicial, Grupo.finales: inicial};
   final Base base;
   final Coleccion c;
   final math.Random _azar;
@@ -184,7 +185,7 @@ class Examen {
     Grupo.tactica: [Motivo.horquilla, Motivo.mate, Motivo.clavada, Motivo.suelta, Motivo.descubierta, Motivo.defensor, Motivo.sacrificio, Motivo.defensa],
     Grupo.finales: [Motivo.peones, Motivo.torres, Motivo.menores, Motivo.damas],
   };
-  final nivel = {Grupo.tactica: 1400, Grupo.finales: 1400};
+  final Map<Grupo, int> nivel;
   final _vistos = <String>{};
   int _i = 0;
 

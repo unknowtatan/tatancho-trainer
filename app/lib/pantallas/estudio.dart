@@ -72,14 +72,14 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
     final yo = await App.i.base.meta('lichess_user') ?? 'Tatancho';
     if (!mounted) return;
     final todas = await conAvance(context, (a) {
-      a('Buscando tus partidas en Lichess', null);
-      return App.i.api.partidas(yo, max: cuantas, cortas: true, completas: true);
+      a('Buscando tus partidas', null);
+      return App.i.evolucion.misPartidas(App.i.api, max: cuantas, cortas: true, completas: true);
     });
     if (todas == null || !mounted) return;
     final ya = await App.i.base.estudiadas();
     final faltan = <PartidaLichess>[for (final g in todas) if (!g.corta && !ya.contains(g.id)) g];
     if (!mounted) return;
-    if (faltan.isEmpty) return aviso(context, 'No hay partidas nuevas por estudiar.');
+    if (faltan.isEmpty) return aviso(context, todas.isEmpty ? 'Primero juega una partida.' : 'No hay partidas nuevas por estudiar.');
     setState(() {
       _activo = true;
       _parar = false;

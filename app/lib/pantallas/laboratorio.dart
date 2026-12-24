@@ -7,6 +7,7 @@ import '../app.dart';
 import '../respaldo.dart';
 import '../motor.dart';
 import '../tema.dart';
+import 'sin_lichess.dart';
 import 'analisis.dart';
 import 'inicio.dart' show conAvance;
 import 'libro.dart';
@@ -142,10 +143,14 @@ class _AjustesState extends State<Ajustes> {
       Tarjeta(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Txt('A quién entreno', t: 18, fuerte: true), const SizedBox(height: 6),
-          FutureBuilder(future: a.base.meta('lichess_user'), builder: (_, s) => Txt('${s.data ?? ''} en Lichess')),
+          FutureBuilder(future: a.base.meta('lichess_user'), builder: (_, s) => Txt('${s.data ?? ''}${a.local ? ', sin cuenta de Lichess' : ' en Lichess'}')),
           const SizedBox(height: 4),
           const Txt('Tu progreso queda guardado aunque cambies de jugador.', t: 14, suave: true),
           const SizedBox(height: 12),
+          if (a.local) ...[
+            SizedBox(width: double.infinity, child: Boton('Conectar mi Lichess', () => conectarLichess(context), icono: Icons.link)),
+            const SizedBox(height: 8),
+          ],
           Boton('Cambiar de jugador', App.cerrarSesion, principal: false, icono: Icons.switch_account_outlined),
         ]),
       ),

@@ -15,6 +15,9 @@ import 'pantallas/inicio.dart';
 import 'pantallas/jugadores.dart';
 import 'pantallas/laboratorio.dart';
 import 'pantallas/rivales.dart';
+import 'pantallas/perfil.dart';
+import 'perfil.dart';
+import 'personaje.dart';
 import 'tema.dart';
 
 Future<void> main() async {
@@ -90,6 +93,9 @@ class _MarcoState extends State<Marco> {
   Resumen? _r;
   List<Map<String, Object?>> _ap = const [], _rivales = const [];
   final _scroll = ScrollController();
+  Perfil? _perfil;
+  final _porCelebrar = <Premio>[];
+  bool _celebrando = false;
 
   static const _tabs = [
     (Icons.home_rounded, 'Inicio'), (Icons.groups_rounded, 'Rivales'), (Icons.science_rounded, 'Laboratorio'),
@@ -113,14 +119,54 @@ class _MarcoState extends State<Marco> {
   Future<void> _leer() async {
     final b = App.i.base;
     final r = await b.resumen(), a = await b.aperturas(), v = await b.rivales();
+    final nuevos = await b.repartirPremios(), perfil = await b.perfil();
     if (mounted) {
       setState(() {
         _r = r;
         _ap = a;
         _rivales = v;
+        _perfil = perfil;
       });
+      // Solo con el inicio a la vista: nunca encima de una lección o una partida.
+      _porCelebrar.addAll(nuevos);
+      _celebrar();
     }
   }
+
+  /// Los premios se anuncian al volver al inicio, no en medio de lo que se está haciendo.
+  Future<void> _celebrar() async {
+    if (_celebrando || _porCelebrar.isEmpty) return;
+    _celebrando = true;
+    try {
+      while (mounted && !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+      }
+      if (!mounted) return;
+      final ps = [..._porCelebrar];
+      _porCelebrar.clear();
+      await celebrar(context, ps);
+    } finally {
+      _celebrando = false;
+    }
+  }
+
+  /// La cara del caballo abre el perfil.
+  Widget _avatar(Tema p) => Tooltip(
+        message: 'Tu perfil',
+        child: Material(
+          color: p.heroe, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaPerfil())),
+            child: SizedBox(
+              width: 52, height: 52,
+              child: OverflowBox(
+                alignment: Alignment.topCenter, maxHeight: 110, maxWidth: 92,
+                child: Personaje([for (final r in _perfil?.premios ?? const <Premio>[]) if (r.puesta) r], alto: 98, etapa: _perfil?.numeroEtapa ?? 0),
+              ),
+            ),
+          ),
+        ),
+      );
 
   void _ir(int i) {
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -150,7 +196,7 @@ class _MarcoState extends State<Marco> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(0, 6, 0, 6),
                   child: Row(children: [
-                    const Logo(),
+                    _avatar(p),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const Txt('Tatancho Trainer', t: 20, fuerte: true), Txt(_fecha, t: 13, suave: true)])),

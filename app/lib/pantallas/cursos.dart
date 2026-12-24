@@ -35,8 +35,8 @@ class _PantallaCursosState extends State<PantallaCursos> {
     if (!mounted) return;
     final ps = widget.partidas ??
         await conAvance(context, (a) {
-          a('Mirando qué juegas en Lichess', null);
-          return App.i.api.partidas(yo, max: 600, avance: (k) => a('$k partidas', k / 600));
+          a('Mirando qué juegas', null);
+          return App.i.evolucion.misPartidas(App.i.api, max: 600, avance: (k) => a('$k partidas', k / 600));
         });
     if (ps == null || !mounted) return;
     final ya = _mios.map((c) => c.slug).toSet();
@@ -80,7 +80,9 @@ class _PantallaCursosState extends State<PantallaCursos> {
       child: Column(children: [
         Expanded(
           child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 18), children: [
-            for (final lado in [Side.white, Side.black]) ...[
+            if (widget.partidas?.isEmpty ?? false)
+              const Txt('Elige una apertura para empezar. Con una basta: podrás sumar otras después.', suave: true)
+            else for (final lado in [Side.white, Side.black]) ...[
               const SizedBox(height: 8),
               Txt(lado == Side.white ? 'Con blancas' : 'Con negras', t: 20, fuerte: true),
               if (ideas == null)
