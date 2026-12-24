@@ -16,7 +16,7 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
   recientes, un enlace de Lichess, un PGN o la partida que acabas de simular. Stockfish corre en el celular: primero una
   lectura rápida y luego 3 segundos por jugada, 10 en los momentos críticos.
 - **Mis libros:** desde la posición que elijas, las próximas 8 jugadas con poda asimétrica: en tu turno solo la mejor; en el
-  del rival, la mejor y las más jugadas. 5 segundos por jugada y 30 en las críticas. Queda guardado y el análisis de partidas las consulta sin volver a calcular.
+  del rival, la mejor y las más jugadas. Cada posición tuya se vuelve lección, y corrige las que enseñen otra jugada. 5 segundos por jugada y 30 en las críticas. Queda guardado y el análisis de partidas las consulta sin volver a calcular.
 - **Tres modos:** mejorar tus líneas, escuela de ídolos (Tal, Marshall, Morphy) y refutación.
 - **Rivales:** guarda los usuarios de Lichess que quieras, arma su árbol de 15 jugadas, busca sus puntos de
   quiebre y juega contra su libro.

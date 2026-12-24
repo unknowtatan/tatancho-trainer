@@ -8,6 +8,7 @@ import '../ajedrez.dart';
 import '../app.dart';
 import '../base.dart';
 import '../estilo.dart';
+import '../libro.dart';
 import '../motor.dart';
 import '../tablero.dart';
 import '../tema.dart';
@@ -135,13 +136,18 @@ class _PantallaLeccionState extends State<PantallaLeccion> {
       for (final f in await App.i.base.lineasMotor(l.epd))
         Linea(f['uci'] as String, f['cp'] as int, f['pv'] as String, 0)
     ];
-    if (!ls.any((x) => x.uci == uci)) {
+    // Si está en tu libro, manda el libro: aquí ya se pensó mucho más.
+    final libro = await App.i.base.enLibro(l.epd) ? await App.i.base.pensado(l.epd) : null;
+    if (libro?.de(uci) != null) {
+      ls = libro!.lineas;
+    } else if (!ls.any((x) => x.uci == uci)) {
       try {
         ls = await App.i.motor.analizarCon(_inicio.fen, uci, ms: 350);
       } catch (_) {
         return (false, '$nombre no es la jugada.');
       }
     }
+    if (libro != null) ls = conLibro(libro, uci, ls.firstWhere((x) => x.uci == uci)) ?? ls;
     final x = ls.firstWhere((x) => x.uci == uci), per = perdida(ls, x);
     final curso = l.modo == 'refutacion' ? null : cursoDe(l.previas, uci);
     if (curso != null) {
@@ -221,7 +227,7 @@ class _PantallaLeccionState extends State<PantallaLeccion> {
         'dorada' => 'Repite tu línea ganadora',
         'maestro' => l.modo == 'refutacion'
             ? 'Eres el rival: encuentra la refutación fría'
-            : 'Línea maestra: sigue el ataque',
+            : l.explicacion.contains('Tu libro:') ? 'De tu libro: juega la mejor' : 'Línea maestra: sigue el ataque',
         'propia' => 'Juega la línea que armaste',
         'profunda' => 'Un paso más en tu línea',
         'alerta' => l.jugada == null

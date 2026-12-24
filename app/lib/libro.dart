@@ -62,6 +62,27 @@ Future<void> prepararLibros(DatabaseExecutor d) async {
   await d.execute('CREATE TABLE IF NOT EXISTS book_positions (book_id TEXT NOT NULL, epd TEXT NOT NULL, PRIMARY KEY (epd, book_id))');
 }
 
+/// Las líneas de [x] con [uci] incluida. Una jugada que el libro no trae vale, como mucho, lo que su
+/// tercera línea: si no, el libro la habría elegido. Si la posición la pensó el análisis de una partida,
+/// que solo compara candidatas, el tope es la segunda. [otra] es su evaluación de una búsqueda más corta.
+List<Linea>? conLibro(Pensado x, String uci, Linea? otra) {
+  if (x.de(uci) != null) return x.lineas;
+  if (otra == null || x.lineas.length < 3) return null;
+  final tope = x.lineas[x.ms == msLibro || x.ms >= msLibroCritico ? 2 : 1].cp;
+  final cp = otra.cp < tope ? otra.cp : tope;
+  return [...x.lineas, Linea(uci, cp, otra.pv, otra.profundidad)];
+}
+
+/// ¿Aquí se decide entrar en uno de tus cursos? Esa jugada la eliges tú, no el libro.
+bool puertaDeCurso(List<String> js) =>
+    ramas.any((r) => cursoDe(js, r.firma) != null || cursoDe(js, r.puertaJugada) != null);
+
+/// ¿El curso de este libro todavía no llega a su jugada clave? Hasta ahí manda tu repertorio.
+bool antesDeLaFirma(Libro l, List<String> js) {
+  final c = ramas.where((r) => r.slug == l.id).firstOrNull;
+  return c != null && !js.contains(c.firma);
+}
+
 extension Libros on Base {
   Future<Pensado?> pensado(String epd) async {
     final r = await db.query('engine_memory', where: 'epd=?', whereArgs: [epd]);
@@ -98,6 +119,11 @@ extension Libros on Base {
 
   Future<bool> enLibro(String epd) async =>
       (await db.query('book_positions', where: 'epd=?', whereArgs: [epd], limit: 1)).isNotEmpty;
+
+  /// Lecciones activas de tu lado que hoy enseñan lo que dice el libro.
+  Future<int> leccionesDelLibro(String id) async => Sqflite.firstIntValue(await db.rawQuery(
+      "SELECT COUNT(*) FROM lessons l JOIN positions p ON p.id=l.position_id JOIN book_positions b ON b.epd=p.epd "
+      "WHERE b.book_id=? AND l.active=1 AND l.mode='mejorar'", [id])) ?? 0;
 
   /// Cuántas posiciones tiene y si ya está completo.
   Future<(int, bool)> avanceLibro(Libro l) async {
@@ -161,9 +187,8 @@ extension Libros on Base {
     final propias = await arbolPropio(epdDe(p), mio: mio); // tus partidas con ese mismo bando
     if (mio) {
       // Mientras el curso no llega a su jugada clave manda tu repertorio, no la apertura que Stockfish preferiría.
-      final curso = ramas.where((r) => r.slug == l.id).firstOrNull;
       final habito = propias.firstOrNull?['uci'] as String?;
-      return {curso != null && habito != null && !js.contains(curso.firma) ? habito : mejor: 1};
+      return {habito != null && antesDeLaFirma(l, js) ? habito : mejor: 1};
     }
     final humanas = [for (final f in propias) if (f['uci'] != mejor) f['uci'] as String].take(ancho - 1);
     final elegidas = [mejor, ...humanas, if (humanas.isEmpty && ancho > 1 && x.lineas.length > 1) x.lineas[1].uci];

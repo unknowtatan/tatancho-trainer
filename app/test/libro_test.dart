@@ -2,6 +2,7 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tatancho_trainer/ajedrez.dart';
 import 'package:tatancho_trainer/base.dart';
+import 'package:tatancho_trainer/evolucion.dart';
 import 'package:tatancho_trainer/libro.dart';
 import 'package:tatancho_trainer/motor.dart';
 import 'package:tatancho_trainer/revision.dart';
@@ -120,5 +121,76 @@ void main() {
     expect(r[6].clase, Clase.gambito);
     expect(r[6].critica, isFalse);
     expect(r.every((x) => x.enLibro), isTrue);
+  });
+
+  group('del libro a las lecciones', () {
+    const c = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'b1c3', 'g8f6', 'f3e5', 'c6e5', 'd2d4', 'e5g6', 'e4e5', 'f6g8'];
+    final l = Libro(h.slug, h.nombre, h.inicio, Side.white, 0);
+    late Evolucion e;
+    late Base b;
+    setUp(() async {
+      b = await baseDePrueba();
+      e = Evolucion(b, m);
+    });
+    tearDown(() => b.db.close());
+
+    Future<List<Leccion>> en(List<String> js) async => [
+          for (final f in await b.db.rawQuery(
+              "SELECT l.*, p.epd FROM lessons l JOIN positions p ON p.id=l.position_id WHERE p.epd=? AND l.active=1 AND l.mode='mejorar'",
+              [epdDe(jugarTodas(js))])) Leccion(f)
+        ];
+    Future<void> pensar(List<String> js, List<(String, int)> ls) async {
+      await b.recordar(epdDe(jugarTodas(js)), [for (final (u, cp) in ls) Linea(u, cp, u, 25)], msLibro);
+      await b.db.insert('book_positions', {'book_id': l.id, 'epd': epdDe(jugarTodas(js))});
+    }
+
+    test('corrige la lección que contradice, conserva la caja y la pasa a repaso', () async {
+      final y = (await en(c)).single;
+      final otras = [for (final u in ['h2h4', 'a2a3', 'b2b3']) if (u != y.solucion) u].take(3).toList();
+      await b.db.insert('srs_progress', {'lesson_id': y.id, 'box': 4, 'due_day': hoy + 9, 'reps': 5});
+      await pensar(c, [(otras[0], 150), (otras[1], 140), (otras[2], -300)]);
+      expect(await e.ensenarPosicion(l, c, 3), (0, 1));
+      final z = (await en(c)).single;
+      expect((z.id, z.solucion), (y.id, otras[0]));
+      expect(z.aceptadas, [otras[0], otras[1]]); // la tercera pierde, y la vieja no llega ni a esa
+      expect(z.explicacion, allOf(contains('Tu libro: +1,5'), contains('Antes la lección pedía')));
+      final s = (await b.db.query('srs_progress', where: 'lesson_id=?', whereArgs: [y.id])).single;
+      expect((s['box'], s['due_day'], s['reps']), (4, hoy, 5));
+      expect(await e.ensenarPosicion(l, c, 3), (0, 0)); // una sola vez
+    });
+
+    test('crea la que falta, una sola, con la mejor jugada', () async {
+      final js = [...c, 'h2h3', 'a7a6']; // nadie la ha jugado
+      expect(await en(js), isEmpty);
+      await pensar(js, [('f1c4', 60), ('d1f3', 55), ('a2a3', -200)]);
+      expect(await e.ensenarPosicion(l, js, 10), (1, 0));
+      expect(await e.ensenarPosicion(l, js, 10), (0, 0));
+      final z = (await en(js)).single;
+      expect((z.solucion, z.aperturaId, z.aceptadas.join(' ')), ('f1c4', 'halloween', 'f1c4 d1f3'));
+      // Un cálculo más largo que cambia de idea la corrige.
+      await b.recordar(epdDe(jugarTodas(js)), [const Linea('d1f3', 90, 'd1f3', 30), const Linea('f1c4', 20, 'f1c4', 30)], msLibroCritico);
+      expect(await e.ensenarPosicion(l, js, 10), (0, 1));
+      expect((await en(js)).single.solucion, 'd1f3');
+    });
+
+    test('no toca tu gambito, tus líneas propias ni el turno del rival', () async {
+      final antes = h.inicio.sublist(0, 6);
+      await pensar(antes, [('f1b5', 40), ('d2d4', 30), ('a2a3', 0)]);
+      expect(await e.ensenarPosicion(l, antes, 1), (0, 0));
+      await pensar(h.inicio, [('c6e5', 190), ('f6e4', -80), ('f8c5', -190)]);
+      expect(await e.ensenarPosicion(l, h.inicio, 1), (0, 0));
+      final y = (await en(c)).single;
+      await b.db.update('lessons', {'kind': 'propia'}, where: 'id=?', whereArgs: [y.id]);
+      await pensar(c, [('h2h4', 150), ('a2a3', 140), ('b2b3', -300)]);
+      await e.ensenarPosicion(l, c, 3);
+      expect((await en(c)).where((x) => x.id == y.id).single.solucion, y.solucion);
+    });
+
+    test('una jugada fuera del libro vale como mucho lo que su tercera línea', () {
+      const x = Pensado([Linea('a', 100, 'a', 20), Linea('b', 50, 'b', 20), Linea('c', -100, 'c', 20)], msLibro);
+      expect(conLibro(x, 'z', const Linea('z', 80, 'z', 9))!.last.cp, -100);
+      expect(conLibro(x, 'z', const Linea('z', -400, 'z', 9))!.last.cp, -400);
+      expect(conLibro(x, 'b', null), x.lineas);
+    });
   });
 }

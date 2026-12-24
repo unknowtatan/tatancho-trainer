@@ -31,6 +31,8 @@ class App {
     i.tema.value = await b.meta('tema') ?? 'sistema';
     i.vibrar = await b.meta('vibrar') != '0';
     i.sonar = await b.meta('sonar') != '0';
+    // Lo que el libro ya sabe llega a las lecciones aunque el contenido se haya actualizado.
+    i.evolucion.ensenarLibros().then((_) => i.refrescar()).ignore();
   }
 
   void refrescar() => cambios.value++;

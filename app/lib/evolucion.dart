@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import 'ajedrez.dart';
 import 'base.dart';
 import 'estilo.dart';
+import 'libro.dart';
 import 'lichess.dart';
 import 'motor.dart';
 
@@ -106,6 +107,7 @@ class Evolucion {
     double prioridad = 60,
     int frecuencia = 0,
     double? rendimiento,
+    String? clave, // identidad propia; sin ella sale del contenido
   }) =>
       base.db.transaction((t) async {
         final pid = await _guardarPosicion(t, p, previas.length, apertura, ls);
@@ -114,7 +116,7 @@ class Evolucion {
         final n = await t.insert(
             'lessons',
             {
-              'id': ident([tipo, fuente, epdDe(p), jugada ?? solucion, if (tipo == 'rival') referencia!]),
+              'id': clave ?? ident([tipo, fuente, epdDe(p), jugada ?? solucion, if (tipo == 'rival') referencia!]),
               'mode': modo, 'kind': tipo, 'source': fuente, 'master_ref': referencia,
               'position_id': pid, 'opening_id': apertura, 'lead': previas.join(' '),
               'played_uci': jugada, 'solution_uci': solucion, 'accepted': aceptadas.join(' '),
@@ -159,6 +161,92 @@ class Evolucion {
       p = jugar(p, u);
     }
     return (creadas, malas);
+  }
+
+  // ------------------------------------------------------------------ libro de aperturas
+
+  /// Lleva a las lecciones todo lo que el libro ya calculó. Devuelve (nuevas, corregidas).
+  Future<(int, int)> ensenarLibro(Libro l) async {
+    var nuevas = 0, corregidas = 0;
+    await for (final (n, js) in base.recorrer(l)) {
+      final (a, b) = await ensenarPosicion(l, js, n);
+      nuevas += a;
+      corregidas += b;
+    }
+    return (nuevas, corregidas);
+  }
+
+  /// Repasa todos los libros: tras una actualización, el contenido nuevo no deshace lo corregido.
+  Future<void> ensenarLibros() async {
+    for (final l in await base.libros()) {
+      await ensenarLibro(l);
+    }
+  }
+
+  /// Una posición del libro donde te toca: crea su lección o corrige las que enseñan otra jugada.
+  /// [orden] es su lugar en el libro; lo más probable va primero.
+  Future<(int, int)> ensenarPosicion(Libro l, List<String> js, int orden) async {
+    final p = jugarTodas(js), epd = epdDe(p);
+    // La entrada a un curso la decides tú: ahí el libro no opina.
+    if (p.turn != l.lado || puertaDeCurso(js) || antesDeLaFirma(l, js)) return (0, 0);
+    final x = await base.pensado(epd);
+    if (x == null || x.lineas.isEmpty) return (0, 0);
+    final b = x.lineas.first;
+    final validas = [for (final y in x.lineas) if (perdida(x.lineas, y) <= 3) y.uci];
+    var veces = 0;
+    if (js.isNotEmpty) {
+      final antes = await base.arbolPropio(epdDe(jugarTodas(js.take(js.length - 1))), mio: false);
+      veces = antes.where((f) => f['uci'] == js.last).firstOrNull?['n'] as int? ?? 0;
+    }
+    final texto = '${san(p, b.uci)} ${Rasgos.de(p, b.uci).idea}. Tu libro: ${textoEval(b.cp)}, riesgo ${riesgo(b.cp)}.'
+        '${veces == 0 ? '' : ' Te han llegado aquí ${veces == 1 ? 'una vez' : '$veces veces'}.'}';
+    // Tus líneas propias y las de los ídolos piden una jugada concreta: no se tocan.
+    final filas = await base.db.rawQuery(
+        "SELECT l.*, p.epd FROM lessons l JOIN positions p ON p.id=l.position_id WHERE p.epd=? AND l.active=1 "
+        "AND l.mode='mejorar' AND l.kind NOT IN ('propia','idolo')", [epd]);
+    var quedan = 0, corregidas = 0;
+    for (final y in filas.map(Leccion.new)) {
+      if (y.tipo == 'alerta' && y.jugada == b.uci) {
+        // Te pedía algo mejor que lo que juegas, y lo que juegas es lo mejor.
+        await base.db.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [y.id]);
+        corregidas++;
+        continue;
+      }
+      quedan++;
+      if (y.solucion == b.uci) continue;
+      final vieja = [for (final f in await base.lineasMotor(epd)) if (f['uci'] == y.solucion) f['cp'] as int].firstOrNull ?? y.cp ?? b.cp;
+      final ls = conLibro(x, y.solucion, Linea(y.solucion, vieja, y.solucion, 0)) ?? x.lineas;
+      final suya = ls.where((z) => z.uci == y.solucion).firstOrNull;
+      final sigue = suya != null && perdida(ls, suya) <= 3;
+      final jugada = x.lineas.where((z) => z.uci == y.jugada).firstOrNull;
+      await base.db.transaction((t) async {
+        await t.update(
+            'lessons',
+            {
+              'solution_uci': b.uci, 'accepted': {...validas, if (sigue) y.solucion}.join(' '), 'engine_uci': b.uci,
+              'cp_solution': b.cp, 'attack': Rasgos.de(p, b.uci).indice,
+              if (jugada != null) ...{'cp_played': jugada.cp, 'win_loss': perdida(x.lineas, jugada)},
+              if (y.tipo != 'alerta') 'kind': 'maestro',
+              'continuation': b.pv.split(' ').skip(1).take(4).join(' '),
+              'explanation': '$texto Antes la lección pedía ${san(p, y.solucion)}'
+                  '${sigue ? ', que también vale.' : suya == null ? '.' : ', que queda en ${textoEval(suya.cp)}.'}',
+            },
+            where: 'id=?', whereArgs: [y.id]);
+        // Lo aprendido ya no sirve: vuelve a repaso hoy, en la misma caja.
+        if (!sigue) await t.update('srs_progress', {'due_day': hoy}, where: 'lesson_id=? AND due_day>?', whereArgs: [y.id, hoy]);
+      });
+      corregidas++;
+    }
+    if (quedan > 0) return (0, corregidas);
+    final nueva = await _guardarLeccion(
+      p: p, previas: js, ls: x.lineas, modo: 'mejorar', tipo: 'maestro', fuente: 'tatancho', clave: ident(['libro', epd]),
+      solucion: b.uci, aceptadas: validas, explicacion: texto, frecuencia: veces,
+      apertura: ramas.any((r) => r.slug == l.id) ? l.id : await aperturaDe(js),
+      prioridad: 135 - 60 * math.min(1, orden / l.tope),
+    );
+    if (nueva) return (1, corregidas);
+    // Ya existía: si el cálculo largo cambió la mejor jugada, el ciclo de arriba la corrige.
+    return (0, corregidas);
   }
 
   // ------------------------------------------------------------------ 2. profundizar

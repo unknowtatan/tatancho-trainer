@@ -11,6 +11,7 @@ import '../motor.dart';
 import '../tablero.dart';
 import '../tema.dart';
 import 'analisis.dart';
+import 'leccion.dart';
 
 /// Segundos por posición: 5 más las críticas a 30. Se ajusta con lo medido mientras calcula.
 const _segundos = 8.0;
@@ -154,6 +155,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
   Pensado? _aqui;
   (List<String>, bool)? _piensa; // lo que Stockfish calcula ahora y si es crítica
   List<Linea> _parcial = const [];
+  int _lecciones = 0;
   bool _vivo = false; // el tablero sigue al motor; mover una pieza lo suelta
   String? _fallo;
 
@@ -162,10 +164,16 @@ class _PantallaLibroState extends State<PantallaLibro> {
     super.initState();
     _t.poner(jugarTodas(_js), ultima: _js.lastOrNull, quien: PlayerSide.both, animar: false);
     _leer();
+    _contarLecciones();
     widget.calcular ? _calcular() : App.i.base.avanceLibro(_l).then((x) => mounted ? setState(() {
       _n = x.$1;
       _listo = x.$2;
     }) : null);
+  }
+
+  Future<void> _contarLecciones() async {
+    final n = await App.i.base.leccionesDelLibro(_l.id);
+    if (mounted) setState(() => _lecciones = n);
   }
 
   Future<void> _calcular() async {
@@ -190,6 +198,9 @@ class _PantallaLibroState extends State<PantallaLibro> {
           _ultima = x.$2;
         });
         if (!_vivo && _aqui == null) _leer();
+        App.i.evolucion.ensenarPosicion(_l, x.$2, x.$1).then((r) {
+          if (r.$1 + r.$2 > 0) _contarLecciones();
+        }).ignore();
       },
       onError: (Object e) {
         _pausar();
@@ -245,6 +256,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
   @override
   void dispose() {
     _pausar();
+    App.i.refrescar();
     _t.dispose();
     super.dispose();
   }
@@ -344,6 +356,10 @@ class _PantallaLibroState extends State<PantallaLibro> {
                     : '$_n de hasta ${_l.tope} posiciones · faltan unas ${_tiempo(_l.tope - _n, _ritmo)}', fuerte: true),
                 const SizedBox(height: 8),
                 Barra(listo ? 1 : _n / _l.tope, color: p.acento),
+                if (_lecciones > 0) ...[
+                  const SizedBox(height: 8),
+                  Txt('$_lecciones lecciones ya enseñan lo que dice este libro.', t: 14),
+                ],
                 if (activo && !vivo) ...[
                   const SizedBox(height: 10),
                   Boton('Ver en vivo', () => setState(_seguir), principal: false, icono: Icons.visibility),
@@ -354,6 +370,10 @@ class _PantallaLibroState extends State<PantallaLibro> {
                 ],
                 if (activo) const Padding(padding: EdgeInsets.only(top: 8),
                     child: Txt('Deja esta pantalla abierta y, si es largo, el celular cargando. Si sales, retoma donde iba.', t: 12, suave: true)),
+                if (_lecciones > 0 && !activo && ramas.any((r) => r.slug == _l.id)) ...[
+                  const SizedBox(height: 10),
+                  Boton('Entrenar ${_l.nombre}', () => abrirSesion(context, apertura: _l.id), principal: false, icono: Icons.school_outlined),
+                ],
                 if (_fallo != null) Txt('Stockfish se detuvo: $_fallo', color: p.rojo),
               ]),
             ),
