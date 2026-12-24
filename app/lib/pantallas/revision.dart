@@ -1,0 +1,385 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:chessground/chessground.dart';
+import 'package:dartchess/dartchess.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../ajedrez.dart';
+import '../app.dart';
+import '../lichess.dart';
+import '../revision.dart';
+import '../tablero.dart';
+import '../tema.dart';
+import 'analisis.dart';
+import 'inicio.dart' show conAvance;
+
+/// Elegir qué partida explicar: una tuya reciente, un enlace de Lichess o un PGN pegado.
+class ElegirPartida extends StatefulWidget {
+  const ElegirPartida({super.key});
+  @override
+  State<ElegirPartida> createState() => _ElegirPartidaState();
+}
+
+class _ElegirPartidaState extends State<ElegirPartida> {
+  final _texto = TextEditingController();
+  List<PartidaLichess>? _recientes;
+  String _yo = 'Tatancho';
+
+  @override
+  void initState() {
+    super.initState();
+    App.i.base.meta('lichess_user').then((u) => mounted && u != null ? setState(() => _yo = u) : null);
+  }
+
+  @override
+  void dispose() {
+    _texto.dispose();
+    super.dispose();
+  }
+
+  void _abrir(Partida p) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PantallaRevision(p)));
+
+  Future<void> _traer() async {
+    final r = await conAvance(context, (a) {
+      a('Buscando tus partidas en Lichess', null);
+      return App.i.api.partidas(_yo, max: 20, cortas: true, completas: true);
+    });
+    if (r != null && mounted) setState(() => _recientes = r);
+  }
+
+  Future<void> _leer() async {
+    final t = _texto.text.trim();
+    if (t.isEmpty) return aviso(context, 'Pega un enlace de Lichess o el PGN de la partida.');
+    FocusScope.of(context).unfocus();
+    try {
+      final id = Partida.idDeEnlace(t);
+      if (id == null) return _abrir(Partida.dePgn(t, _yo));
+      final g = await conAvance(context, (a) {
+        a('Trayendo la partida', null);
+        return App.i.api.partida(id);
+      });
+      if (g != null && mounted) _abrir(Partida.deLichess(g, _yo));
+    } on FormatException catch (e) {
+      if (mounted) aviso(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Tema.de(context);
+    return Pagina(
+      titulo: 'Analizar una partida',
+      child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 24), children: [
+        Tarjeta(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Txt('Tus partidas recientes', t: 18, fuerte: true),
+            const SizedBox(height: 4),
+            Txt('Las últimas 20 de $_yo en Lichess. Solo la descarga usa internet; el análisis corre en el celular.', t: 14, suave: true),
+            const SizedBox(height: 12),
+            Boton(_recientes == null ? 'Traer mis últimas 20' : 'Volver a buscar', _traer,
+                icono: Icons.cloud_download_outlined, principal: _recientes == null),
+          ]),
+        ),
+        if (_recientes != null && _recientes!.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Txt('No hay partidas para mostrar.', suave: true)),
+        for (final g in _recientes ?? const <PartidaLichess>[]) _fila(p, g),
+        Tarjeta(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Txt('Otra partida', t: 18, fuerte: true),
+            const SizedBox(height: 4),
+            const Txt('Pega el enlace de una partida de Lichess o su PGN, venga de donde venga.', t: 14, suave: true),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _texto, minLines: 2, maxLines: 5, autocorrect: false,
+              decoration: InputDecoration(
+                  hintText: 'lichess.org/… o 1.e4 e5 2.Nf3…', filled: true, fillColor: p.tarjetaAlt,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none)),
+            ),
+            const SizedBox(height: 12),
+            Boton('Analizar', _leer),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _fila(Tema p, PartidaLichess g) {
+    final x = g.puntos(_yo), blancas = g.esBlancas(_yo);
+    final f = g.fecha.toLocal();
+    return Tarjeta(
+      relleno: 14,
+      alTocar: () => _abrir(Partida.deLichess(g, _yo)),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Txt('Contra ${blancas ? g.negras : g.blancas}', fuerte: true),
+            Txt('${blancas ? 'Blancas' : 'Negras'} · ${(g.sans.length + 1) ~/ 2} jugadas · ${f.day}/${f.month} · ${familia(g.apertura).$2}', t: 13, suave: true),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Etiqueta(x == 1 ? 'Ganaste' : x == 0 ? 'Perdiste' : 'Tablas', x == 1 ? p.acento : x == 0 ? p.rojo : p.suave),
+      ]),
+    );
+  }
+}
+
+Color colorDe(Clase c, Tema p) => switch (c) {
+      Clase.gambito => p.violeta, Clase.mejor || Clase.buena => p.acento,
+      Clase.imprecision => p.ambar, _ => p.rojo,
+    };
+
+/// La partida jugada tras jugada: tablero, gráfica de ventaja y la explicación de cada una.
+class PantallaRevision extends StatefulWidget {
+  const PantallaRevision(this.partida, {super.key});
+  final Partida partida;
+  @override
+  State<PantallaRevision> createState() => _PantallaRevisionState();
+}
+
+class _PantallaRevisionState extends State<PantallaRevision> {
+  final _t = TableroControl();
+  final _hechas = <Revisada>[];
+  StreamSubscription<Revisada>? _trabajo;
+  late Side _lado = widget.partida.lado ?? Side.white;
+  int _n = 0; // jugadas mostradas; 0 es la posición inicial
+  bool _verMejor = false;
+  String? _fallo;
+
+  List<String> get _js => widget.partida.jugadas;
+  bool get _lista => _hechas.length == _js.length;
+  Revisada? get _r => _n > 0 && _n <= _hechas.length ? _hechas[_n - 1] : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _analizar();
+  }
+
+  void _analizar() {
+    _fallo = null;
+    _hechas.clear();
+    _trabajo = revisar(App.i.motor, _js, yo: widget.partida.lado, base: App.i.base).listen(
+      (r) => setState(() => _hechas.add(r)),
+      onError: (Object e) => setState(() => _fallo = '$e'),
+      cancelOnError: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _trabajo?.cancel();
+    _t.dispose();
+    super.dispose();
+  }
+
+  void _ir(int n) {
+    if (n < 0 || n > _js.length) return;
+    App.i.tacto();
+    setState(() {
+      _n = n;
+      _verMejor = false;
+      _t.poner(jugarTodas(_js.take(n)), ultima: n > 0 ? _js[n - 1] : null);
+    });
+  }
+
+  void _alternar() => setState(() {
+        _verMejor = !_verMejor;
+        final r = _r!;
+        _verMejor ? _t.poner(r.antes) : _t.poner(jugar(r.antes, r.uci), ultima: r.uci);
+      });
+
+  /// Próximo momento clave: errores tuyos, o de cualquiera si la partida no es tuya.
+  int? get _siguiente {
+    final yo = widget.partida.lado;
+    for (final r in _hechas.skip(_n)) {
+      if (r.clase.index >= Clase.error.index && (yo == null || r.antes.turn == yo)) return r.indice + 1;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Tema.de(context), r = _r, sig = _siguiente;
+    return Pagina(
+      titulo: widget.partida.titulo,
+      acciones: [
+        IconButton(
+            tooltip: 'Girar tablero',
+            onPressed: () => setState(() => _lado = _lado.opposite),
+            icon: Icon(Icons.swap_vert, color: p.texto)),
+      ],
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Column(children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: Tablero(_t, lado: _lado,
+                  flechas: {
+                    if (r != null && _verMejor) flecha(r.mejor, p.acento),
+                    if (r != null && !_verMejor && r.clase.mala && r.replica != null) flecha(r.replica!, p.rojo),
+                  },
+                  marcas: {
+                    if (r != null && !_verMejor)
+                      NormalMove.fromUci(r.uci).to: Annotation(symbol: r.clase.signo, color: colorDe(r.clase, p)),
+                  }),
+            ),
+            const SizedBox(height: 8),
+            _Grafica(_hechas, _js.length, _n, _lado, _ir),
+          ]),
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), children: [
+            if (_fallo != null)
+              Tarjeta(child: Column(children: [
+                Txt('Stockfish se detuvo: $_fallo'), const SizedBox(height: 10),
+                Boton('Reintentar', () => setState(_analizar)),
+              ]))
+            else if (!_lista) ...[
+              const SizedBox(height: 8),
+              Txt('Stockfish va en la jugada ${_hechas.length ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}', t: 12, suave: true),
+              const SizedBox(height: 4),
+              Barra(_hechas.length / _js.length),
+            ],
+            if (_n == 0) _resumen(p) else if (r != null) _explicacion(p, r) else if (_fallo == null)
+              const Tarjeta(child: Txt('Stockfish todavía no llega a esta jugada.', suave: true)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 4, runSpacing: 4, children: [for (var i = 0; i < _js.length; i++) _ficha(p, i)]),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 18, 14),
+          child: Row(children: [
+            IconButton(tooltip: 'Jugada anterior', iconSize: 32, onPressed: _n > 0 ? () => _ir(_n - 1) : null, icon: const Icon(Icons.chevron_left)),
+            IconButton(tooltip: 'Jugada siguiente', iconSize: 32, onPressed: _n < _js.length ? () => _ir(_n + 1) : null, icon: const Icon(Icons.chevron_right)),
+            const SizedBox(width: 6),
+            Expanded(child: Boton(sig == null ? (_lista ? 'Sin más errores' : 'Buscando errores…')
+                : widget.partida.lado == null ? 'Siguiente error' : 'Mi siguiente error', sig == null ? null : () => _ir(sig))),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _explicacion(Tema p, Revisada r) => Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: Txt('${r.indice ~/ 2 + 1}${r.indice.isEven ? '.' : '...'}${san(r.antes, r.uci)}', t: 20, fuerte: true),
+            ),
+            Etiqueta(r.clase.nombre, colorDe(r.clase, p)),
+          ]),
+          for (final s in r.texto) Padding(padding: const EdgeInsets.only(top: 8), child: Txt(s)),
+          if (_verMejor) ...[
+            const SizedBox(height: 8),
+            Txt('Línea de Stockfish: ${lineaSan(r.antes, r.lineaMejor.take(6))}', color: p.acento),
+          ],
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (r.uci != r.mejor)
+              Boton(_verMejor ? 'Volver a la partida' : 'Ver ${san(r.antes, r.mejor)}', _alternar, principal: false),
+            Boton('Probar desde aquí', () => Navigator.push(context, MaterialPageRoute<void>(
+                builder: (_) => PantallaAnalisis(jugadas: _js.sublist(0, _verMejor ? _n - 1 : _n), lado: _lado))), principal: false),
+          ]),
+        ]),
+      );
+
+  /// Balance de la partida: qué falló cada bando y dónde cambió todo.
+  Widget _resumen(Tema p) {
+    final yo = widget.partida.lado;
+    int cuenta(Side s, Clase c) => _hechas.where((r) => r.antes.turn == s && r.clase == c).length;
+    final peores = _hechas.where((r) => r.clase.mala).toList()..sort((a, b) => b.cede.compareTo(a.cede));
+    final giro = peores.firstOrNull;
+    return Tarjeta(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Txt(_lista ? 'Así fue la partida ${widget.partida.resultado}' : 'Empieza con la flecha derecha', t: 18, fuerte: true),
+        const SizedBox(height: 8),
+        for (final s in [_lado, _lado.opposite])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(children: [
+              Expanded(child: Txt(yo == null ? (s == Side.white ? 'Blancas' : 'Negras') : s == yo ? 'Tú' : 'Rival')),
+              for (final c in const [Clase.imprecision, Clase.error, Clase.grave]) ...[
+                const SizedBox(width: 6), Etiqueta('${c.signo} ${cuenta(s, c)}', colorDe(c, p)),
+              ],
+            ]),
+          ),
+        const Txt('?! imprecisión · ? error · ?? error grave', t: 12, suave: true),
+        if (_lista && giro != null) ...[
+          const SizedBox(height: 10),
+          Txt('La jugada que más cambió la partida fue ${giro.indice ~/ 2 + 1}${giro.indice.isEven ? '.' : '...'}${san(giro.antes, giro.uci)}.'),
+          const SizedBox(height: 10),
+          Boton('Ver ese momento', () => _ir(giro.indice + 1), principal: false),
+        ],
+      ]),
+    );
+  }
+
+  Widget _ficha(Tema p, int i) {
+    final r = i < _hechas.length ? _hechas[i] : null, activa = i == _n - 1;
+    final antes = r?.antes ?? jugarTodas(_js.take(i));
+    return InkWell(
+      onTap: () => _ir(i + 1),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(color: activa ? p.primario.withValues(alpha: .25) : null, borderRadius: BorderRadius.circular(10)),
+        child: Txt('${i.isEven ? '${i ~/ 2 + 1}.' : ''}${san(antes, _js[i])}${r != null && r.clase.mala ? r.clase.signo : ''}',
+            t: 14, fuerte: activa, suave: r == null, color: r != null && (r.clase.mala || r.clase == Clase.gambito) ? colorDe(r.clase, p) : null),
+      ),
+    );
+  }
+}
+
+/// Ventaja a lo largo de la partida, vista desde abajo del tablero. Se toca para saltar a una jugada.
+class _Grafica extends StatelessWidget {
+  const _Grafica(this.r, this.total, this.n, this.lado, this.ir);
+  final List<Revisada> r;
+  final int total, n;
+  final Side lado;
+  final void Function(int) ir;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (_, c) => Semantics(
+          label: 'Gráfica de ventaja',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => ir((d.localPosition.dx / c.maxWidth * total).round().clamp(0, total)),
+            child: CustomPaint(size: Size(c.maxWidth, 48), painter: _Trazo(this, Tema.de(context), r.length)),
+          ),
+        ),
+      );
+}
+
+class _Trazo extends CustomPainter {
+  _Trazo(this.g, this.p, this.hechas);
+  final _Grafica g;
+  final Tema p;
+  final int hechas;
+
+  @override
+  void paint(Canvas c, Size s) {
+    c.clipRRect(RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(12)));
+    c.drawRect(Offset.zero & s, Paint()..color = p.tarjetaAlt);
+    double x(int i) => s.width * i / math.max(1, g.total);
+    double y(int cp) => s.height * (1 - victoria(g.lado == Side.white ? cp : -cp) / 100);
+    if (g.r.isNotEmpty) {
+      final linea = Path()..moveTo(0, y(20));
+      for (final r in g.r) {
+        linea.lineTo(x(r.indice + 1), y(r.cp));
+      }
+      final area = Path.from(linea)..lineTo(x(g.r.length), s.height)..lineTo(0, s.height)..close();
+      c.drawPath(area, Paint()..color = p.primario.withValues(alpha: .28));
+      c.drawPath(linea, Paint()..color = p.primario..style = PaintingStyle.stroke..strokeWidth = 2);
+      for (final r in g.r.where((r) => r.clase.index >= Clase.error.index)) {
+        c.drawCircle(Offset(x(r.indice + 1), y(r.cp).clamp(4, s.height - 4)), 3, Paint()..color = p.rojo);
+      }
+    }
+    c.drawLine(Offset(0, s.height / 2), Offset(s.width, s.height / 2), Paint()..color = p.suave.withValues(alpha: .4));
+    c.drawLine(Offset(x(g.n), 0), Offset(x(g.n), s.height), Paint()..color = p.texto..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(_Trazo o) => o.hechas != hechas || o.g.n != g.n || o.g.lado != g.lado || o.p != p;
+}

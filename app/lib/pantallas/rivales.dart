@@ -9,9 +9,11 @@ import '../app.dart';
 import '../motor.dart';
 import '../tablero.dart';
 import '../tema.dart';
+import '../revision.dart';
 import 'analisis.dart';
 import 'inicio.dart' show conAvance;
 import 'leccion.dart';
+import 'revision.dart';
 
 String _pct(num puntos, num n) => '${(100 * puntos / n).round()}%';
 String _puntos(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1).replaceAll('.', ',');
@@ -583,8 +585,9 @@ class _PantallaPartidaState extends State<PantallaPartida> {
               Boton('Deshacer', _js.length > _base + (widget.yo == Side.white && _base.isEven ? 0 : 1) ? _deshacer : null, principal: false),
               const SizedBox(width: 10),
               Expanded(
-                child: Boton('Analizar con Stockfish', _js.isEmpty ? null : () => Navigator.push(context,
-                    MaterialPageRoute<void>(builder: (_) => PantallaAnalisis(jugadas: [..._js], lado: widget.yo)))),
+                child: Boton('Explicar la partida', _js.isEmpty ? null : () => Navigator.push(context,
+                    MaterialPageRoute<void>(builder: (_) => PantallaRevision(
+                        Partida('Contra ${widget.rival}', [..._js], lado: widget.yo))))),
               ),
             ]),
           ),

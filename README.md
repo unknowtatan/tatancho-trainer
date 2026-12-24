@@ -12,6 +12,8 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
   (sano, calculado, alto, extremo).
 - **Elo de rendimiento por línea:** histórico y últimas 30 partidas, por ritmo. «Actualizar desde Lichess» suma
   las nuevas; solo dice que sube o baja si la diferencia supera el margen de error.
+- **Análisis de partida:** explica jugada tras jugada qué pasó, por qué falló y qué era mejor. Acepta tus partidas
+  recientes, un enlace de Lichess, un PGN o la partida que acabas de simular. Stockfish corre en el celular.
 - **Tres modos:** mejorar tus líneas, escuela de ídolos (Tal, Marshall, Morphy) y refutación.
 - **Rivales:** guarda los usuarios de Lichess que quieras, arma su árbol de 15 jugadas, busca sus puntos de
   quiebre y juega contra su libro.

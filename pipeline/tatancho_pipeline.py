@@ -387,7 +387,7 @@ def san(b: chess.Board, uci: str) -> str:
 
 def eval_txt(cp: int) -> str:
     if abs(cp) > 9000:
-        n = (10000 - abs(cp) + 1) // 2
+        n = 10000 - abs(cp)  # UCI ya cuenta jugadas completas
         return f"mate en {max(1, n)}" if cp > 0 else f"recibe mate en {max(1, n)}"
     return f"{cp/100:+.1f}".replace(".", ",")
 

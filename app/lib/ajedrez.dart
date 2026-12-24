@@ -55,11 +55,15 @@ String lineaSan(Position p, Iterable<String> ucis) {
 double victoria(int cp) =>
     50 + 50 * (2 / (1 + math.exp(-0.00368208 * cp.clamp(-1500, 1500))) - 1);
 
+/// Jugadas que faltan para el mate. UCI ya las cuenta en jugadas completas, no en medias.
+int mateEn(int cp) => math.max(1, 10000 - cp.abs());
+
 String textoEval(int cp) {
   if (cp.abs() > 9000) {
-    final n = math.max(1, (10000 - cp.abs() + 1) ~/ 2);
+    final n = mateEn(cp);
     return cp > 0 ? 'mate en $n' : 'recibe mate en $n';
   }
+  if (cp.abs() < 5) return '0,0';
   final s = (cp / 100).toStringAsFixed(1).replaceAll('.', ',');
   return cp >= 0 ? '+$s' : s;
 }

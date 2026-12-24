@@ -24,7 +24,7 @@ class PartidaLichess {
   bool esBlancas(String u) => blancas.toLowerCase() == u.toLowerCase();
   double puntos(String u) => ganador == null ? 0.5 : ((ganador == 'white') == esBlancas(u) ? 1 : 0);
 
-  static PartidaLichess? deJson(Map<String, dynamic> j) {
+  static PartidaLichess? deJson(Map<String, dynamic> j, {bool completa = false}) {
     if (j['variant'] != 'standard' || j['initialFen'] != null) return null;
     const fuera = {'created', 'started', 'aborted', 'noStart', 'cheat', 'unknownFinish'};
     if (fuera.contains(j['status'])) return null;
@@ -35,7 +35,7 @@ class PartidaLichess {
     int? elo(String c) => ((j['players'] as Map?)?[c] as Map?)?['rating'] as int?;
     String nombre(String c) =>
         ((j['players'] as Map?)?[c] as Map?)?['user']?['name'] as String? ?? 'Anónimo';
-    return PartidaLichess(j['id'] as String, nombre('white'), nombre('black'), sans.take(30).toList(),
+    return PartidaLichess(j['id'] as String, nombre('white'), nombre('black'), completa ? sans : sans.take(30).toList(),
         (j['opening'] as Map?)?['name'] as String? ?? '', j['winner'] as String?,
         DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int, isUtc: true),
         corta: corta, ritmo: j['rated'] == true ? j['speed'] as String? ?? '' : '',
@@ -66,7 +66,7 @@ class Lichess {
       r.headers.set('Accept', acepta);
       final s = await r.close();
       if (s.statusCode == 429) throw ErrorLichess('Lichess pidió esperar un minuto. Intenta de nuevo luego.');
-      if (s.statusCode == 404) throw ErrorLichess('Lichess no entrega datos de esa cuenta: no existe o está cerrada.');
+      if (s.statusCode == 404) throw ErrorLichess(camino.startsWith('/game/') ? 'Lichess no encontró esa partida.' : 'Lichess no entrega datos de esa cuenta: no existe o está cerrada.');
       if (s.statusCode != 200) throw ErrorLichess('Lichess respondió con el error ${s.statusCode}.');
       return await leer(s);
     } on SocketException {
@@ -93,8 +93,20 @@ class Lichess {
     return a == null || b == null ? null : ((a as num).toDouble(), (b as num).toDouble());
   }
 
+  /// Una partida entera, con todas sus jugadas.
+  Future<PartidaLichess> partida(String id) async {
+    final Map<String, dynamic> j;
+    try {
+      j = await _json('/game/export/$id');
+    } on FormatException {
+      throw ErrorLichess('Lichess no entregó esa partida.');
+    }
+    return PartidaLichess.deJson(j, completa: true) ??
+        (throw ErrorLichess('Esa partida no es de ajedrez estándar o no se jugó.'));
+  }
+
   Future<List<PartidaLichess>> partidas(String u,
-          {int max = 400, DateTime? desde, bool cortas = false, void Function(int)? avance}) =>
+          {int max = 400, DateTime? desde, bool cortas = false, bool completas = false, void Function(int)? avance}) =>
       _pedir('/api/games/user/$u', {
         'max': '$max',
         'perfType': 'bullet,blitz,rapid,classical',
@@ -108,7 +120,7 @@ class Lichess {
               .transform(const LineSplitter())
               .timeout(const Duration(seconds: 30))) {
             if (l.trim().isEmpty) continue;
-            final p = PartidaLichess.deJson(jsonDecode(l) as Map<String, dynamic>);
+            final p = PartidaLichess.deJson(jsonDecode(l) as Map<String, dynamic>, completa: completas);
             if (p == null || (p.corta && !cortas)) continue;
             out.add(p);
             if (out.length % 20 == 0) avance?.call(out.length);
