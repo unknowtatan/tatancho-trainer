@@ -3,22 +3,45 @@ import 'package:sqflite/sqflite.dart';
 
 import 'ajedrez.dart';
 import 'base.dart';
+import 'estilo.dart';
 import 'motor.dart';
 
-/// Tiempo de cada posición de un libro. Lo que tenga este tiempo o más «está en tu libro».
-const msLibro = 30000;
+/// Tiempo de cada posición de un libro y de las críticas.
+const msLibro = 5000, msLibroCritico = 30000;
 
-/// Un libro nace en una posición y crece por las líneas más probables. Lo que piensa Stockfish se
-/// guarda por posición, así que dos libros que transponen, o una partida analizada, lo comparten.
+/// Poda asimétrica: en tu turno, una sola rama, la mejor; en el del rival, tantas respuestas como diga
+/// cada tamaño en su 1.ª, 2.ª… 8.ª jugada. Todos llegan a 8 jugadas de cada bando.
+const tamanos = [
+  ('Rápido', [3, 3, 1, 1, 1, 1, 1, 1], 'Tres respuestas en sus 2 primeras jugadas y luego la principal.'),
+  ('Completo', [3, 3, 3, 2, 2, 1, 1, 1], 'Tres respuestas en sus 3 primeras jugadas, dos en las 2 siguientes.'),
+  ('Total', [3, 3, 3, 3, 3, 3, 3, 3], 'Tres respuestas en cada jugada.'),
+];
+
+/// Posiciones que tendría sin transposiciones ni finales tempranos: es un tope.
+int topeDe(List<int> anchos, {required bool empiezaRival}) {
+  var ramas = 1, n = 0;
+  for (final a in anchos) {
+    n += ramas; // la primera del par
+    if (empiezaRival) ramas *= a;
+    n += ramas;
+    if (!empiezaRival) ramas *= a;
+  }
+  return n;
+}
+
+/// Un libro nace en una posición y cubre las 8 jugadas siguientes, primero lo más probable. Lo que piensa
+/// Stockfish se guarda por posición: dos libros que transponen, o una partida analizada, lo comparten.
 class Libro {
-  const Libro(this.id, this.nombre, this.inicio, this.lado, this.meta);
+  const Libro(this.id, this.nombre, this.inicio, this.lado, this.tamano);
   Libro.fila(Map<String, Object?> f)
       : this(f['id'] as String, f['name'] as String, partir(f['lead'] as String),
-            f['side'] == 'w' ? Side.white : Side.black, f['goal'] as int);
+            f['side'] == 'w' ? Side.white : Side.black, (f['goal'] as int) > 2 ? 1 : f['goal'] as int);
   final String id, nombre;
   final List<String> inicio;
   final Side lado;
-  final int meta; // posiciones pedidas
+  final int tamano; // índice en [tamanos]
+  List<int> get anchos => tamanos[tamano].$2;
+  int get tope => topeDe(anchos, empiezaRival: jugarTodas(inicio).turn != lado);
 }
 
 /// Lo que Stockfish ya pensó de una posición. cp desde el bando que mueve.
@@ -36,6 +59,7 @@ Future<void> prepararLibros(DatabaseExecutor d) async {
   await d.execute('CREATE TABLE IF NOT EXISTS books ('
       "id TEXT PRIMARY KEY, name TEXT NOT NULL, lead TEXT NOT NULL, side TEXT NOT NULL CHECK (side IN ('w','b')), "
       'goal INTEGER NOT NULL)');
+  await d.execute('CREATE TABLE IF NOT EXISTS book_positions (book_id TEXT NOT NULL, epd TEXT NOT NULL, PRIMARY KEY (epd, book_id))');
 }
 
 extension Libros on Base {
@@ -61,61 +85,87 @@ extension Libros on Base {
 
   Future<Libro> guardarLibro(Libro l) async {
     await db.insert('books', {
-      'id': l.id, 'name': l.nombre, 'lead': l.inicio.join(' '), 'side': l.lado == Side.white ? 'w' : 'b', 'goal': l.meta,
+      'id': l.id, 'name': l.nombre, 'lead': l.inicio.join(' '), 'side': l.lado == Side.white ? 'w' : 'b', 'goal': l.tamano,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return l;
   }
 
   /// Quita el libro de la lista. Lo calculado se conserva: rehacerlo es instantáneo.
-  Future<void> quitarLibro(String id) => db.delete('books', where: 'id=?', whereArgs: [id]);
+  Future<void> quitarLibro(String id) => db.transaction((t) async {
+        await t.delete('book_positions', where: 'book_id=?', whereArgs: [id]);
+        await t.delete('books', where: 'id=?', whereArgs: [id]);
+      });
+
+  Future<bool> enLibro(String epd) async =>
+      (await db.query('book_positions', where: 'epd=?', whereArgs: [epd], limit: 1)).isNotEmpty;
+
+  /// Cuántas posiciones tiene y si ya está completo.
+  Future<(int, bool)> avanceLibro(Libro l) async {
+    var fin = false;
+    return (await recorrer(l, alTerminar: () => fin = true).length, fin);
+  }
 
   /// Recorre el libro de lo más probable a lo menos y entrega cada posición lista: (cuántas van, su línea).
   /// Con [motor] calcula las que faltan; sin él se detiene en la primera que falte. El orden no cambia
   /// entre visitas, así que siempre se retoma donde iba.
-  Stream<(int, List<String>)> recorrer(Libro l, {Motor? motor, int ms = msLibro}) async* {
-    final cola = <(double, List<String>)>[(1, l.inicio)];
+  Stream<(int, List<String>)> recorrer(Libro l, {Motor? motor, int ms = msLibro, int msCritico = msLibroCritico, void Function()? alTerminar}) async* {
+    final hondo = 2 * l.anchos.length;
+    // (peso, línea, evaluación esperada desde quien mueve: la de la posición anterior)
+    final cola = <(double, List<String>, int?)>[(1, l.inicio, null)];
     final vistas = <String>{};
     var n = 0;
-    while (cola.isNotEmpty && n < l.meta) {
+    while (cola.isNotEmpty) {
       var k = 0;
       for (var i = 1; i < cola.length; i++) {
         if (cola[i].$1 > cola[k].$1) k = i;
       }
-      final (peso, js) = cola.removeAt(k);
+      final (peso, js, esperada) = cola.removeAt(k);
       final p = jugarTodas(js), epd = epdDe(p);
       if (p.isGameOver || !vistas.add(epd)) continue;
       var x = await pensado(epd);
-      if (x == null || x.ms < ms) {
+      for (final t in [ms, msCritico]) {
+        if (x != null && (x.ms >= t || (t == msCritico && !_critica(p, x.lineas, esperada)))) continue;
         if (motor == null) return;
-        await recordar(epd, await motor.analizar(p.fen, ms: ms), ms);
-        x = (await pensado(epd))!;
+        await recordar(epd, await motor.analizar(p.fen, ms: t), t);
+        x = await pensado(epd);
       }
+      await db.insert('book_positions', {'book_id': l.id, 'epd': epd}, conflictAlgorithm: ConflictAlgorithm.ignore);
       yield (++n, js);
-      for (final MapEntry(key: u, value: w) in (await _ramas(l, js, p, x)).entries) {
-        cola.add((peso * w * .93, [...js, u]));
+      final hechas = js.length - l.inicio.length;
+      if (hechas + 1 >= hondo) continue;
+      final cp = {for (final y in x!.lineas) y.uci: y.cp};
+      for (final MapEntry(key: u, value: w) in (await _ramas(l, js, p, x, l.anchos[hechas ~/ 2])).entries) {
+        cola.add((peso * w * .95, [...js, u], cp[u] == null ? null : -cp[u]!));
       }
     }
+    alTerminar?.call();
   }
 
-  /// Hacia dónde sigue el libro y con qué peso. En tu turno: lo que sueles jugar y lo mejor de Stockfish.
-  /// En el del rival: sus respuestas sanas y las que de verdad te juegan.
-  Future<Map<String, double>> _ramas(Libro l, List<String> js, Position p, Pensado x) async {
-    final mio = p.turn == l.lado;
-    final propias = l.lado == Side.white ? await arbolPropio(epdDe(p), mio: mio) : const <Map<String, Object?>>[];
-    final mejor = x.lineas.first;
+  /// Lo que merece la búsqueda larga: un mate a la vista, una evaluación que cambia al mirar más hondo,
+  /// un sacrificio o una sola jugada buena. En posiciones ya decididas no se gasta tiempo.
+  bool _critica(Position p, List<Linea> ls, int? esperada) {
+    final a = ls.first, v = victoria(a.cp);
+    if (a.cp.abs() > 9000) return false; // el mate ya está calculado
+    if (esperada != null && (v - victoria(esperada)).abs() >= 5) return true;
+    if (v > 95 || v < 5 || ls.length < 2) return false;
+    return Rasgos.de(p, a.uci).sacrificio >= 2 || (v - victoria(ls[1].cp) >= 12 && !esRecaptura(p, a.uci));
+  }
+
+  /// Hacia dónde sigue el libro y con qué peso. En tu turno, solo la mejor. En el del rival, la mejor y
+  /// las que más te juegan de verdad; si tus partidas no llegan ahí, las siguientes de Stockfish.
+  Future<Map<String, double>> _ramas(Libro l, List<String> js, Position p, Pensado x, int ancho) async {
+    final mio = p.turn == l.lado, mejor = x.lineas.first.uci;
+    final propias = await arbolPropio(epdDe(p), mio: mio); // tus partidas con ese mismo bando
     if (mio) {
-      final habito = propias.where((f) => (f['n'] as int) >= 10).firstOrNull?['uci'] as String?;
       // Mientras el curso no llega a su jugada clave manda tu repertorio, no la apertura que Stockfish preferiría.
       final curso = ramas.where((r) => r.slug == l.id).firstOrNull;
-      if (habito != null && curso != null && !js.contains(curso.firma)) return {habito: 1};
-      return {mejor.uci: habito == null ? 1 : .6, ?habito: 1};
+      final habito = propias.firstOrNull?['uci'] as String?;
+      return {curso != null && habito != null && !js.contains(curso.firma) ? habito : mejor: 1};
     }
-    final sanas = x.lineas.where((y) => victoria(mejor.cp) - victoria(y.cp) <= 8).toList();
-    final total = propias.fold(0, (s, f) => s + (f['n'] as int));
-    final w = {for (final y in sanas) y.uci: (total == 0 ? 1.0 : .5) / sanas.length};
-    for (final f in propias) {
-      w.update(f['uci'] as String, (v) => v + .5 * (f['n'] as int) / total, ifAbsent: () => .5 * (f['n'] as int) / total);
-    }
-    return w..removeWhere((_, v) => v < .08);
+    final humanas = [for (final f in propias) if ((f['n'] as int) >= 2) f['uci'] as String];
+    final elegidas = <String>{mejor, ...humanas.where((u) => u != mejor).take(ancho - 1), ...x.lineas.map((y) => y.uci)}.take(ancho).toList();
+    int veces(String u) => propias.where((f) => f['uci'] == u).firstOrNull?['n'] as int? ?? 0;
+    final total = elegidas.fold(0, (s, u) => s + veces(u));
+    return {for (final u in elegidas) u: (1 / elegidas.length + (total == 0 ? 1 / elegidas.length : veces(u) / total)) / 2};
   }
 }

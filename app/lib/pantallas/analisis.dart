@@ -118,12 +118,9 @@ class _PantallaAnalisisState extends State<PantallaAnalisis> {
   }
 
   Future<void> _libro() async {
-    final js = _jugadas.take(_n).toList(), curso = ramas.where((r) => r.inicio.join() == js.join()).firstOrNull;
-    final mitad = lineaSan(Chess.initial, js);
-    final nombre = curso?.nombre ?? (mitad.length > 34 ? '…${mitad.substring(mitad.length - 32)}' : mitad);
     _pedido++; // libera el motor para el libro
     App.i.motor.detener();
-    await crearLibro(context, curso?.slug ?? '${_lado.name} ${epdDe(_t.pos)}', nombre, js, _lado);
+    await mejorarLibro(context, _jugadas.take(_n).toList(), _lado);
     if (mounted) _pensar();
   }
 
@@ -162,7 +159,7 @@ class _PantallaAnalisisState extends State<PantallaAnalisis> {
               ),
               const SizedBox(height: 10),
               if (_n > 0 && !pos.isGameOver)
-                SizedBox(width: double.infinity, child: Boton('Hacer un libro desde aquí', _libro, principal: false, icono: Icons.menu_book)),
+                SizedBox(width: double.infinity, child: Boton('Mejorar libro de aperturas', _libro, principal: false, icono: Icons.menu_book)),
               const SizedBox(height: 12),
             ]),
           ),

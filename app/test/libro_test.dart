@@ -21,27 +21,62 @@ void main() {
   });
   final h = ramas.first;
 
-  test('el libro crece desde su posición, se pausa, retoma y no repite cálculos', () async {
-    final l = await b.guardarLibro(Libro(h.slug, h.nombre, h.inicio, Side.white, 12));
+  test('en tu turno una sola rama y en el del rival tres, hasta 8 jugadas', () async {
+    final l = await b.guardarLibro(Libro(h.slug, h.nombre, h.inicio, Side.white, 0));
     expect((await b.libros()).single.inicio, h.inicio);
-    final cinco = await b.recorrer(l, motor: m, ms: 60).take(5).toList();
+    final cinco = await b.recorrer(l, motor: m, ms: 30, msCritico: 60).take(5).toList();
     expect(cinco.first, (1, h.inicio));
-    expect(await b.recorrer(l, ms: 60).length, 5); // sin motor solo cuenta lo guardado
-    final todas = await b.recorrer(l, motor: m, ms: 60).toList();
-    expect(todas.length, 12);
-    expect(todas.take(5).map((x) => x.$2), cinco.map((x) => x.$2)); // mismo orden
-    for (final (_, js) in todas) {
+    final todas = [for (final x in await b.recorrer(l, motor: m, ms: 30, msCritico: 60).toList()) x.$2];
+    expect(todas.take(5), cinco.map((x) => x.$2)); // retoma en el mismo orden
+    expect(todas.length, inInclusiveRange(60, l.tope));
+    final hijas = <String, Set<String>>{};
+    for (final js in todas.skip(1)) {
       expect(js.take(h.inicio.length), h.inicio);
-      expect(() => jugarTodas(js), returnsNormally);
+      (hijas[js.sublist(0, js.length - 1).join(' ')] ??= {}).add(js.last);
     }
+    expect(hijas[h.inicio.join(' ')], hasLength(3)); // responden las negras
+    for (final MapEntry(key: k, value: v) in hijas.entries) {
+      if (jugarTodas(k.split(' ')).turn == Side.white) expect(v, hasLength(1), reason: k);
+    }
+    expect(todas.map((x) => x.length).reduce((a, b) => a > b ? a : b), h.inicio.length + 15);
     final reloj = Stopwatch()..start();
-    expect(await b.recorrer(l, motor: m, ms: 60).length, 12);
-    expect(reloj.elapsedMilliseconds, lessThan(500)); // todo salió de la memoria
+    var fin = false;
+    expect(await b.recorrer(l, ms: 30, msCritico: 60, alTerminar: () => fin = true).length, todas.length);
+    expect(fin, isTrue);
+    expect(reloj.elapsedMilliseconds, lessThan(2000)); // todo salió de la memoria
+    expect(await b.avanceLibro(l), (0, false)); // con el tiempo de verdad todavía falta calcular
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('los topes cuentan las posiciones de cada tamaño', () {
+    expect([for (final t in tamanos) topeDe(t.$2, empiezaRival: true)], [124, 943, 13120]);
   });
+
+  test('entre las respuestas del rival están las que más te juegan', () async {
+    final epd = epdDe(jugarTodas(h.inicio));
+    final humanas = (await b.arbolPropio(epd, mio: false)).map((f) => f['uci']);
+    final js = await b.recorrer(Libro('x', 'x', h.inicio, Side.white, 0), motor: m, ms: 30, msCritico: 60).map((x) => x.$2)
+        .where((x) => x.length == h.inicio.length + 1).map((x) => x.last).toList();
+    expect(js, contains(humanas.first));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('con negras es al revés: una rama tuya y tres de las blancas', () async {
+    const inicio = ['d2d4', 'g7g6'];
+    final todas = [for (final x in await b.recorrer(const Libro('n', 'n', inicio, Side.black, 0), motor: m, ms: 30, msCritico: 60).toList()) x.$2];
+    final hijas = <String, Set<String>>{};
+    for (final js in todas.skip(1)) {
+      (hijas[js.sublist(0, js.length - 1).join(' ')] ??= {}).add(js.last);
+    }
+    expect(hijas[inicio.join(' ')], hasLength(3));
+    final humanas = (await b.arbolPropio(epdDe(jugarTodas(inicio)), mio: false)).map((f) => f['uci']);
+    expect(hijas[inicio.join(' ')], contains(humanas.first));
+    for (final MapEntry(key: k, value: v) in hijas.entries) {
+      if (jugarTodas(k.split(' ')).turn == Side.black) expect(v, hasLength(1), reason: k);
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('el Grand Prix llega a f4 aunque Stockfish prefiera otra apertura', () async {
     final g = ramas[2];
-    final js = await b.recorrer(Libro(g.slug, g.nombre, g.inicio, Side.white, 8), motor: m, ms: 60).map((x) => x.$2).toList();
+    final js = await b.recorrer(Libro(g.slug, g.nombre, g.inicio, Side.white, 0), motor: m, ms: 30, msCritico: 60).map((x) => x.$2).take(20).toList();
     expect(js.any((x) => x.contains('f2f4')), isTrue);
     expect(js.any((x) => x.length > 2 && x[2] == 'g1f3'), isFalse);
   });
@@ -59,6 +94,7 @@ void main() {
     for (var i = 0; i <= c.length; i++) {
       final p = jugarTodas(c.take(i));
       await b.recordar(epdDe(p), await m.analizar(p.fen, ms: 150), msLibro);
+      await b.db.insert('book_positions', {'book_id': 'prueba', 'epd': epdDe(p)});
     }
     final reloj = Stopwatch()..start();
     final r = await revisar(m, c, yo: Side.white, base: b, ms: 3000, msCritico: 10000).toList();

@@ -13,6 +13,7 @@ import '../tablero.dart';
 import '../tema.dart';
 import 'analisis.dart';
 import 'inicio.dart' show conAvance;
+import 'libro.dart';
 
 /// Un toque: trae de Lichess lo último que jugaste y lo abre explicado.
 Future<void> analizarUltima(BuildContext c) async {
@@ -232,6 +233,13 @@ class _PantallaRevisionState extends State<PantallaRevision> {
     if (mounted) setState(_analizar);
   }
 
+  /// Desde la posición que se ve, con tu bando en esta partida.
+  Future<void> _libro() async {
+    _pausar();
+    await mejorarLibro(context, _js.sublist(0, _verMejor ? _n - 1 : _n), widget.partida.lado ?? _lado);
+    if (mounted) setState(_analizar);
+  }
+
   @override
   void dispose() {
     _pausar();
@@ -306,7 +314,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
               const SizedBox(height: 8),
               Txt(
                   _lista
-                      ? 'Afinando, 3 segundos por jugada y 10 en momentos críticos: va en la ${_m.afinadas ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}. Ya puedes leer.'
+                      ? 'Afinando a fondo: jugada ${_m.afinadas ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}. Ya puedes leer.'
                       : 'Primera lectura: va en la jugada ${_hechas.length ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}',
                   t: 12, suave: true),
               const SizedBox(height: 4),
@@ -341,7 +349,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
             Etiqueta(r.clase.nombre, colorDe(r.clase, p)),
           ]),
           // Al ver la mejor jugada solo queda lo suyo, para que los botones no salgan de la pantalla.
-          if (r.enLibro) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Esta posición está en tu libro, pensada a 30 segundos.', t: 12, suave: true))
+          if (r.enLibro) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Esta posición está en tu libro de aperturas.', t: 12, suave: true))
           else if (r.critica) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Momento crítico: Stockfish lo pensó 10 segundos.', t: 12, suave: true)),
           for (final s in r.texto.where((s) => !_verMejor || s.startsWith('Mejor era'))) Padding(padding: const EdgeInsets.only(top: 8), child: Txt(s)),
           if (_verMejor) ...[
@@ -353,6 +361,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
             if (r.uci != r.mejor)
               Boton(_verMejor ? 'Volver a la partida' : 'Ver ${san(r.antes, r.mejor)}', _alternar, principal: false),
             Boton('Probar desde aquí', _probar, principal: false),
+            Boton('Mejorar libro de aperturas', _libro, principal: false, icono: Icons.menu_book),
           ]),
         ]),
       );

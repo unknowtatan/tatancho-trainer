@@ -66,6 +66,14 @@ int _presionRey(Board b, Side bando) {
   return n;
 }
 
+/// ¿Recupera en la misma casilla donde el rival acaba de ganar material? Sin historial, se aproxima:
+/// la pieza capturada vale lo mismo o más que la que captura y estaba en tu campo.
+bool esRecaptura(Position p, String uci) {
+  final m = NormalMove.fromUci(uci), x = p.board.roleAt(m.to), y = p.board.roleAt(m.from);
+  final fila = p.turn == Side.white ? m.to.rank : 7 - m.to.rank;
+  return x != null && y != null && fila < 4 && _valor(x) >= _valor(y);
+}
+
 class Rasgos {
   final int sacrificio, presion;
   final bool jaque, mate, desarrollo, enroque, captura, avance, retirada;

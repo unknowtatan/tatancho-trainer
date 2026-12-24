@@ -34,7 +34,7 @@ class Laboratorio extends StatelessWidget {
           'Te explica jugada tras jugada qué pasó, dónde se perdió la ventaja y qué era mejor.',
           () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ElegirPartida()))),
       _t(p, Icons.menu_book, p.primario, 'Mis libros de aperturas',
-          'Elige una posición y Stockfish la estudia a 30 segundos por jugada. Queda guardado para siempre.',
+          'Elige una posición y Stockfish te arma las próximas 8 jugadas: tu mejor respuesta a cada cosa que haga el rival.',
           () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaLibros()))),
       _t(p, Icons.edit_road, p.acento, 'Crear una línea nueva',
           'Mueve las piezas, Stockfish te sugiere la opción sana con más ataque y la guardas como lección.',

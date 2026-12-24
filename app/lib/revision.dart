@@ -253,7 +253,7 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     final d = jugar(p, u), mueve = p.turn;
     final y = await pensar(d), siguientes = y.lineas;
     var ls = x.lineas;
-    final enLibro = x.ms >= msLibro;
+    final enLibro = await base?.enLibro(epdDe(p)) ?? false;
     var mejor = ls.first;
     var cp = siguientes.isEmpty ? (d.isCheckmate ? 10000 : 0) : -siguientes.first.cp;
     var linea = [u, if (siguientes.isNotEmpty) ...siguientes.first.pv.split(' ')];
@@ -263,8 +263,8 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     final dudosa = cede >= 4 || (mejor.cp > 9000 && cp < 9000);
     final unica = ls.length > 1 && !recaptura && victoria(ls[0].cp) - victoria(ls[1].cp) >= 12 && victoria(ls[1].cp) < 75;
     final critica = msCritico != null && !d.isGameOver && ls.length > 1 &&
-        gambito == null && (dudosa || unica || Rasgos.de(p, u).sacrificio >= 2);
-    if (x.ms >= (msCritico ?? ms * 3) && x.de(u) != null) {
+        gambito == null && (dudosa || (!enLibro && (unica || Rasgos.de(p, u).sacrificio >= 2)));
+    if ((enLibro || x.ms >= (msCritico ?? ms * 3)) && x.de(u) != null) {
       // Ya se compararon con tiempo de sobra: del libro o de otra partida.
       final l = x.de(u)!;
       mejor = ls.first;
@@ -280,7 +280,7 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
         ls = a;
         // En una posición del libro se agrega tu jugada; en las demás queda la comparación.
         final l = a.firstWhere((x) => x.uci == u);
-        await base?.recordar(epdDe(p), x.ms > msCritico && x.de(u) == null ? ([...x.lineas, l]..sort((a, b) => b.cp.compareTo(a.cp))) : a, math.max(x.ms, msCritico));
+        await base?.recordar(epdDe(p), enLibro ? ([...x.lineas, l]..sort((a, b) => b.cp.compareTo(a.cp))) : a, enLibro ? x.ms : msCritico);
       }
       final l = a.firstWhere((x) => x.uci == u);
       mejor = a.first;

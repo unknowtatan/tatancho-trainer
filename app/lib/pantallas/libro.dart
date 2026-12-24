@@ -11,28 +11,43 @@ import '../tablero.dart';
 import '../tema.dart';
 import 'analisis.dart';
 
-const _tamanos = [20, 60, 120, 240];
-String _tiempo(int posiciones) {
-  final min = (posiciones * msLibro / 60000).ceil();
-  return min < 60 ? '$min min' : min % 60 == 0 ? '${min ~/ 60} h' : '${min ~/ 60} h ${min % 60} min';
+/// Segundos por posición: 5 más las críticas a 30. Se ajusta con lo medido mientras calcula.
+const _segundos = 10.0;
+String _tiempo(int posiciones, [double segundos = _segundos]) {
+  final min = (posiciones * segundos / 60).ceil();
+  return min < 60 ? '$min min' : '${(min / 60).toStringAsFixed(min < 600 ? 1 : 0).replaceFirst('.', ',')} h';
 }
 
-/// Pregunta cuánto calcular y abre el libro.
-Future<void> crearLibro(BuildContext c, String id, String nombre, List<String> inicio, Side lado) async {
+/// Pregunta el tamaño y abre el libro. Sirve desde cualquier posición del taller o de una partida.
+Future<void> mejorarLibro(BuildContext c, List<String> inicio, Side lado, {Rama? rama}) async {
+  final pos = jugarTodas(inicio);
+  if (pos.isGameOver) return aviso(c, 'La partida termina aquí: no hay nada que estudiar.');
+  final curso = rama ?? (lado == Side.white ? ramas.where((r) => epdDe(jugarTodas(r.inicio)) == epdDe(pos)).firstOrNull : null);
+  final id = curso?.slug ?? '${lado.name} ${epdDe(pos)}';
+  final linea = lineaSan(Chess.initial, inicio);
+  final nombre = curso?.nombre ?? (linea.length > 34 ? '…${linea.substring(linea.length - 32)}' : linea);
   final n = await showModalBottomSheet<int>(
     context: c,
+    isScrollControlled: true,
     builder: (c) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Txt('¿Qué tan grande?', t: 20, fuerte: true),
+          Txt('Libro con ${lado == Side.white ? 'blancas' : 'negras'}', t: 20, fuerte: true),
           const SizedBox(height: 4),
-          const Txt('Stockfish piensa 30 segundos por posición. Puedes pausar y ampliar cuando quieras.', t: 14, suave: true),
-          const SizedBox(height: 12),
-          for (final n in _tamanos)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: SizedBox(width: double.infinity, child: Boton('$n posiciones · ${_tiempo(n)}', () => Navigator.pop(c, n), principal: n == 60)),
+          const Txt('Las próximas 8 jugadas. En tu turno, solo la mejor; en el del rival, la mejor y las más humanas. '
+              '5 segundos por jugada y 30 en las críticas.', t: 14, suave: true),
+          for (final (i, t) in tamanos.indexed)
+            Tarjeta(
+              color: Tema.de(c).tarjetaAlt,
+              alTocar: () => Navigator.pop(c, i),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Txt(t.$1, t: 17, fuerte: true)),
+                  Txt('unas ${_tiempo(topeDe(t.$2, empiezaRival: pos.turn != lado))}', t: 14),
+                ]),
+                Txt('${t.$3} Hasta ${topeDe(t.$2, empiezaRival: pos.turn != lado)} posiciones.', t: 13, suave: true),
+              ]),
             ),
         ]),
       ),
@@ -51,7 +66,7 @@ class PantallaLibros extends StatefulWidget {
 }
 
 class _PantallaLibrosState extends State<PantallaLibros> {
-  List<(Libro, int)> _ls = const [];
+  List<(Libro, (int, bool))> _ls = const [];
 
   @override
   void initState() {
@@ -61,7 +76,7 @@ class _PantallaLibrosState extends State<PantallaLibros> {
 
   Future<void> _leer() async {
     final b = App.i.base;
-    final r = [for (final l in await b.libros()) (l, await b.recorrer(l).length)];
+    final r = [for (final l in await b.libros()) (l, await b.avanceLibro(l))];
     if (mounted) setState(() => _ls = r);
   }
 
@@ -71,8 +86,8 @@ class _PantallaLibrosState extends State<PantallaLibros> {
     return Pagina(
       titulo: 'Mis libros',
       child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 18), children: [
-        const Txt('Stockfish piensa 30 segundos cada posición y la guarda. Después, el análisis de tus partidas la consulta sin volver a calcularla.', t: 14, suave: true),
-        for (final (l, n) in _ls)
+        const Txt('Tu mejor jugada contra las respuestas del rival, a 8 jugadas de profundidad. Lo calculado queda guardado y el análisis de tus partidas lo consulta.', t: 14, suave: true),
+        for (final (l, (n, listo)) in _ls)
           Tarjeta(
             alTocar: () async {
               await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PantallaLibro(l)));
@@ -81,8 +96,8 @@ class _PantallaLibrosState extends State<PantallaLibros> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Txt(l.nombre, t: 17, fuerte: true), const SizedBox(height: 2),
               Txt(lineaSan(Chess.initial, l.inicio), t: 14, suave: true), const SizedBox(height: 8),
-              Barra(n / l.meta, color: p.acento), const SizedBox(height: 4),
-              Txt(n >= l.meta ? '$n posiciones listas' : '$n de ${l.meta} posiciones · faltan ${_tiempo(l.meta - n)}', t: 12, suave: true),
+              Barra(listo ? 1 : n / l.tope, color: p.acento), const SizedBox(height: 4),
+              Txt('${tamanos[l.tamano].$1} · ${listo ? '$n posiciones, terminado' : '$n de hasta ${l.tope} posiciones'}', t: 12, suave: true),
             ]),
           ),
         const SizedBox(height: 18),
@@ -90,7 +105,7 @@ class _PantallaLibrosState extends State<PantallaLibros> {
         for (final r in ramas.where((r) => !ya.contains(r.slug)))
           Tarjeta(
             alTocar: () async {
-              await crearLibro(context, r.slug, r.nombre, r.inicio, Side.white);
+              await mejorarLibro(context, r.inicio, Side.white, rama: r);
               _leer();
             },
             child: Row(children: [
@@ -108,7 +123,7 @@ class _PantallaLibrosState extends State<PantallaLibros> {
             Icon(Icons.edit_road, color: p.azul), const SizedBox(width: 14),
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Txt('Desde otra posición', fuerte: true),
-              Txt('Llega a ella en el tablero y toca «Hacer un libro desde aquí».', t: 14, suave: true)])),
+              Txt('Llega a ella en el tablero y toca «Mejorar libro de aperturas».', t: 14, suave: true)])),
           ]),
         ),
       ]),
@@ -118,10 +133,9 @@ class _PantallaLibrosState extends State<PantallaLibros> {
 
 /// Un libro: se recorre en el tablero mientras Stockfish lo va llenando.
 class PantallaLibro extends StatefulWidget {
-  const PantallaLibro(this.libro, {super.key, this.calcular = false, this.ms = msLibro});
+  const PantallaLibro(this.libro, {super.key, this.calcular = false});
   final Libro libro;
   final bool calcular;
-  final int ms; // las pruebas lo acortan
   @override
   State<PantallaLibro> createState() => _PantallaLibroState();
 }
@@ -132,6 +146,9 @@ class _PantallaLibroState extends State<PantallaLibro> {
   late final _t = TableroControl(jugarTodas(_js));
   StreamSubscription<(int, List<String>)>? _trabajo;
   int _n = 0;
+  bool _listo = false;
+  final _reloj = Stopwatch();
+  int _desde = 0; // cuántas había al empezar a medir
   List<String>? _ultima; // la línea que se acaba de guardar
   Pensado? _aqui;
   String? _fallo;
@@ -141,19 +158,34 @@ class _PantallaLibroState extends State<PantallaLibro> {
     super.initState();
     _t.poner(jugarTodas(_js), ultima: _js.lastOrNull, quien: PlayerSide.both, animar: false);
     _leer();
-    widget.calcular ? _calcular() : App.i.base.recorrer(_l, ms: widget.ms).length.then((n) => mounted ? setState(() => _n = n) : null);
+    widget.calcular ? _calcular() : App.i.base.avanceLibro(_l).then((x) => mounted ? setState(() {
+      _n = x.$1;
+      _listo = x.$2;
+    }) : null);
   }
 
   void _calcular() {
-    setState(() => _fallo = null);
+    setState(() {
+      _fallo = null;
+      _listo = false;
+    });
+    _reloj..reset()..start();
+    _desde = -1;
+    var fin = false;
     pantallaDespierta(true);
-    _trabajo = App.i.base.recorrer(_l, motor: App.i.motor, ms: widget.ms).listen(
+    _trabajo = App.i.base.recorrer(_l, motor: App.i.motor, alTerminar: () => fin = true).listen(
       (x) {
-        setState(() {
-          _n = x.$1;
-          _ultima = x.$2;
-        });
-        _leer();
+        // Lo que ya estaba guardado pasa volando: no se redibuja ni cuenta para medir.
+        _n = x.$1;
+        _ultima = x.$2;
+        if (_desde < 0 && _reloj.elapsedMilliseconds < 1000) return;
+        if (_desde < 0) {
+          _desde = _n;
+          _reloj..reset()..start();
+        }
+        setState(() {});
+        if (_aqui == null) _leer();
+        _reloj.start();
       },
       onError: (Object e) {
         _pausar();
@@ -161,6 +193,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
       },
       onDone: () => setState(() {
         _trabajo = null;
+        _listo = fin;
         pantallaDespierta(false);
       }),
       cancelOnError: true,
@@ -185,7 +218,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
 
   Future<void> _leer() async {
     final n = _js.length, x = await App.i.base.pensado(epdDe(_t.pos));
-    if (mounted && n == _js.length) setState(() => _aqui = x != null && x.ms >= widget.ms ? x : null);
+    if (mounted && n == _js.length) setState(() => _aqui = x != null && x.ms >= msLibro ? x : null);
   }
 
   void _mover(List<String> js) {
@@ -197,11 +230,14 @@ class _PantallaLibroState extends State<PantallaLibro> {
   }
 
   Future<void> _ampliar() async {
-    final l = await App.i.base.guardarLibro(Libro(_l.id, _l.nombre, _l.inicio, _l.lado, _l.meta + 60));
+    final l = await App.i.base.guardarLibro(Libro(_l.id, _l.nombre, _l.inicio, _l.lado, _l.tamano + 1));
     if (!mounted) return;
     _l = l;
     _calcular();
   }
+
+  /// Segundos por posición de esta tanda; antes de tener datos, la estimación general.
+  double get _ritmo => _desde < 0 || _n - _desde < 5 ? _segundos : _reloj.elapsedMilliseconds / 1000 / (_n - _desde);
 
   Future<void> _quitar() async {
     final nav = Navigator.of(context);
@@ -224,7 +260,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
 
   @override
   Widget build(BuildContext context) {
-    final p = Tema.de(context), listo = _n >= _l.meta, activo = _trabajo != null;
+    final p = Tema.de(context), listo = _listo, activo = _trabajo != null;
     final mio = _t.pos.turn == _l.lado, mejor = _aqui?.lineas.firstOrNull;
     return Pagina(
       titulo: _l.nombre,
@@ -256,13 +292,14 @@ class _PantallaLibroState extends State<PantallaLibro> {
                     ]),
                   ),
                 ),
-              Txt('30 segundos, profundidad ${mejor!.profundidad}. La cifra va siempre desde tu lado.', t: 12, suave: true),
+              Txt('${(_aqui!.ms / 1000).round()} segundos, profundidad ${mejor!.profundidad}. La cifra va siempre desde tu lado.', t: 12, suave: true),
             ],
             Tarjeta(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Txt(listo ? '$_n posiciones listas' : '$_n de ${_l.meta} posiciones · faltan ${_tiempo(_l.meta - _n)}', fuerte: true),
+                Txt(listo ? '$_n posiciones: libro ${tamanos[_l.tamano].$1.toLowerCase()} terminado'
+                    : '$_n de hasta ${_l.tope} posiciones · faltan unas ${_tiempo(_l.tope - _n, _ritmo)}', fuerte: true),
                 const SizedBox(height: 8),
-                Barra((_n / _l.meta).clamp(0, 1), color: p.acento),
+                Barra(listo ? 1 : _n / _l.tope, color: p.acento),
                 if (_ultima != null) ...[
                   const SizedBox(height: 8),
                   Txt('Última guardada: ${lineaSan(Chess.initial, _ultima!)}', t: 12, suave: true),
@@ -282,7 +319,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
             Expanded(
               child: activo
                   ? Boton('Pausar', () => setState(_pausar), principal: false)
-                  : listo ? Boton('Ampliar 60 más · ${_tiempo(60)}', _ampliar) : Boton('Seguir calculando', _calcular),
+                  : listo ? Boton(_l.tamano < 2 ? 'Ampliar a ${tamanos[_l.tamano + 1].$1.toLowerCase()}' : 'Libro terminado', _l.tamano < 2 ? _ampliar : null) : Boton('Seguir calculando', _calcular),
             ),
           ]),
         ),
