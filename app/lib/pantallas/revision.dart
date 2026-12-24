@@ -131,8 +131,9 @@ Color colorDe(Clase c, Tema p) => switch (c) {
 
 /// La partida jugada tras jugada: tablero, gráfica de ventaja y la explicación de cada una.
 class PantallaRevision extends StatefulWidget {
-  const PantallaRevision(this.partida, {super.key});
+  const PantallaRevision(this.partida, {super.key, this.analisis});
   final Partida partida;
+  final Stream<Revisada> Function()? analisis; // las pruebas lo dan hecho
   @override
   State<PantallaRevision> createState() => _PantallaRevisionState();
 }
@@ -159,7 +160,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
   void _analizar() {
     _fallo = null;
     _hechas.clear();
-    _trabajo = revisar(App.i.motor, _js, yo: widget.partida.lado, base: App.i.base).listen(
+    _trabajo = (widget.analisis?.call() ?? revisar(App.i.motor, _js, yo: widget.partida.lado, base: App.i.base)).listen(
       (r) => setState(() => _hechas.add(r)),
       onError: (Object e) => setState(() => _fallo = '$e'),
       cancelOnError: true,

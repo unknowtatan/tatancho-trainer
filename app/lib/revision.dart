@@ -62,7 +62,7 @@ class Partida {
 }
 
 enum Clase {
-  gambito('Tu gambito', '♞'),
+  gambito('Tu gambito', '!?'),
   mejor('La mejor', '★'),
   buena('Buena', '✓'),
   imprecision('Imprecisión', '?!'),

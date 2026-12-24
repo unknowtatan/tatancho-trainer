@@ -21,6 +21,10 @@ class App {
   final tema = ValueNotifier('sistema');
   bool vibrar = true, sonar = true;
 
+  /// Para dibujar pantallas en las pruebas con una base y un motor de escritorio.
+  @visibleForTesting
+  static void paraPruebas(Base b, Motor m) => i = App._(b, m)..vibrar = false..sonar = false;
+
   static Future<void> iniciar() async {
     final b = await Base.abrir();
     i = App._(b, await Motor.obtener());
