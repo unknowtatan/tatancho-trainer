@@ -115,7 +115,7 @@ class Base {
             await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
           }
         }
-        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves']) {
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves', 'exercise_level', 'exercise_log', 'checkins', 'activity']) {
           await traer(x);
         }
         await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");
@@ -318,11 +318,13 @@ class Base {
               },
               where: 'lesson_id=?', whereArgs: [l.id]);
         }
-        await t.rawInsert(
+        await sumarXp(t, acierto);
+      });
+
+  Future<void> sumarXp(DatabaseExecutor t, bool acierto) => t.rawInsert(
             'INSERT INTO stats(day,xp,correct,wrong) VALUES (?,?,?,?) ON CONFLICT(day) DO UPDATE SET '
             'xp=xp+excluded.xp, correct=correct+excluded.correct, wrong=wrong+excluded.wrong',
             [hoy, acierto ? 10 : 2, acierto ? 1 : 0, acierto ? 0 : 1]);
-      });
 
   Future<void> cerrarSesion() => db.rawInsert(
       'INSERT INTO stats(day,sessions) VALUES (?,1) ON CONFLICT(day) DO UPDATE SET sessions=sessions+1',

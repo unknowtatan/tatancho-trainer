@@ -24,6 +24,9 @@ android {
 
     defaultConfig {
         applicationId = "com.tatancho.trainer"
+        // Copia aparte para probar el estreno sin tocar los datos de la app instalada:
+        // flutter build apk --android-project-arg prueba=1
+        if (project.hasProperty("prueba")) applicationIdSuffix = ".prueba"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

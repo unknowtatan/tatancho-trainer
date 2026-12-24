@@ -4,9 +4,12 @@ import '../app.dart';
 import '../errores.dart';
 import '../lichess.dart';
 import '../motor.dart';
+import '../pensar.dart';
 import '../tema.dart';
 import 'inicio.dart' show conAvance;
+import '../ejercicios.dart';
 import 'leccion.dart';
+import 'tactica.dart';
 
 String _uno(double x) => x.toStringAsFixed(1).replaceFirst('.', ',');
 int _pc(int a, int b) => b == 0 ? 0 : (100 * a / b).round();
@@ -21,6 +24,7 @@ class PantallaEstudio extends StatefulWidget {
 class _PantallaEstudioState extends State<PantallaEstudio> {
   Diagnostico? _d;
   int _lecciones = 0, _hoy = 0;
+  (int, int, Pensamiento?) _momentos = (0, 0, null);
   bool _activo = false, _parar = false;
   String _texto = '';
   double? _fraccion;
@@ -38,12 +42,13 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
   }
 
   Future<void> _leer() async {
-    final d = await App.i.base.diagnostico(), r = await App.i.base.resumen();
+    final d = await App.i.base.diagnostico(), r = await App.i.base.resumen(), m = await App.i.base.momentos();
     if (!mounted) return;
     setState(() {
       _d = d;
       _lecciones = r.errores;
       _hoy = r.erroresHoy;
+      _momentos = m;
     });
   }
 
@@ -140,7 +145,15 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
         ),
         if (d != null && n > 0 && !d.basta)
           Tarjeta(child: Txt('Con ${Diagnostico.minimo} partidas te digo qué se repite. Van $n.', suave: true)),
+        if (d != null && d.basta && n < 50)
+          Tarjeta(child: Txt('Con $n partidas esto es un indicio, no una conclusión. Desde 50 es más confiable.', suave: true)),
         if (d != null && d.basta) ..._patrones(p, d),
+        if (_momentos case (final int n, final int ok, final Pensamiento x) when n >= 5)
+          _bloque('Lo que piensas y lo que pasa', [
+            Txt('Señalaste bien el momento clave en $ok de $n partidas.'),
+            const SizedBox(height: 6),
+            Txt('Lo que más dices: «${x.nombre.toLowerCase()}». ${x.consejo}', t: 14, suave: true),
+          ]),
       ]),
     );
   }
@@ -157,6 +170,15 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
       if (total > 0)
         _bloque('Lo que más se repite', [
           Txt(tipos.keys.first.consejo),
+          const SizedBox(height: 12),
+          // Del diagnóstico al ejercicio: se entrena justo lo que más falla.
+          Boton('Ejercicios para corregirlo', () => switch (tipos.keys.first) {
+                TipoError.mateRecibido => abrirTanda(context, motivo: Motivo.defensa),
+                TipoError.mateIdo => abrirTanda(context, motivo: Motivo.mate),
+                TipoError.colgada => abrirTanda(context, motivo: Motivo.suelta),
+                TipoError.plan => abrirTanda(context, motivo: Motivo.tranquila),
+                TipoError.tactica || TipoError.ocasion || TipoError.ventaja => abrirTanda(context, grupo: Grupo.tactica),
+              }, principal: false, icono: Icons.extension),
           for (final MapEntry(key: t, value: c) in tipos.entries) ...[
             const SizedBox(height: 10),
             Row(children: [Expanded(child: Txt(t.nombre, t: 14)), Txt('$c · ${_pc(c, total)} %', t: 13, suave: true)]),

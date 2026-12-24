@@ -10,6 +10,7 @@ import '../base.dart';
 import '../estilo.dart';
 import '../libro.dart';
 import '../motor.dart';
+import '../plan.dart';
 import '../tablero.dart';
 import '../tema.dart';
 import 'analisis.dart';
@@ -230,6 +231,7 @@ class _PantallaLeccionState extends State<PantallaLeccion> {
       return _preparar();
     }
     await App.i.base.cerrarSesion();
+    await App.i.base.anotarActividad(widget.lecciones.every((l) => l.deMiPartida) ? Area.errores : Area.aperturas);
     final r = await App.i.base.resumen();
     if (!mounted) return;
     setState(() {

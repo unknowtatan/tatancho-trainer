@@ -89,6 +89,7 @@ class _AjustesState extends State<Ajustes> {
       Tarjeta(
         child: Column(children: [
           _interruptor('Vibración', a.vibrar, (v) => a.vibrar = v, 'vibrar'),
+          _interruptor('Preguntarme antes de analizar', a.preguntar, (v) => a.preguntar = v, 'preguntar'),
           _interruptor('Sonido al mover', a.sonar, (v) => a.sonar = v, 'sonar'),
         ]),
       ),

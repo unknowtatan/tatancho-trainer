@@ -25,6 +25,11 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
   nunca se han enfrentado, usa sus partidas contra otros y lo dice.
 - **Mis errores:** Stockfish repasa tus partidas de Lichess, clasifica cada error grave, lo vuelve lección y te dice
   qué se repite: tipo, fase, reloj y ventajas que no ganas.
+- **Táctica y finales:** 42.467 ejercicios en 14 temas, elegidos de la base abierta de Lichess. Un examen de 12 da el nivel
+  general; cada tema se ajusta con lo que respondes y solo se llama «punto flojo» con al menos 5 ejercicios hechos.
+- **¿Qué pensaste?:** antes de ver el análisis señalas dónde cambió la partida y qué te pasó; luego lo comparas con
+  Stockfish. Se apaga en Ajustes.
+- **Plan de la semana:** 14 sesiones cortas repartidas según la fase donde más pierdes. Avanza solo al entrenar.
 - **Tu bando:** cada apertura se estudia con blancas, negras o ambos. Los cuatro cursos nacen con blancas.
 - **Tres modos:** mejorar tus líneas, escuela de ídolos (Tal, Marshall, Morphy) y refutación.
 - **Rivales:** guarda los usuarios de Lichess que quieras, arma su árbol de 15 jugadas, busca sus puntos de
@@ -51,7 +56,7 @@ Solo usan internet «Actualizar desde Lichess» y «agregar rival».
 pipeline/   tatancho_pipeline.py, estilo.py, esquema.sql, tests/
 data/       PGN y caché de Stockfish (fuera de git)
 app/lib/    base, motor, evolucion, lichess, ajedrez, estilo y pantallas/
-app/assets/ tatancho.db (lo genera el pipeline) y version.txt
+app/assets/ tatancho.db y ejercicios.db (los genera el pipeline), con su marca de versión
 ```
 
 El esquema completo y comentado está en [pipeline/esquema.sql](pipeline/esquema.sql).
@@ -62,6 +67,8 @@ El esquema completo y comentado está en [pipeline/esquema.sql](pipeline/esquema
    `chess python-dotenv pytest`. Deja tus partidas en `data/raw/tatancho_todas.pgn` y las de los ídolos en
    `data/raw/maestros/{Tal,Marshall,Morphy}/`.
 2. **Generar las lecciones.** `python pipeline/tatancho_pipeline.py`. Si se corta, sigue donde iba.
+   Para los ejercicios, baja `lichess_db_puzzle.csv.zst` de database.lichess.org y pásalo descomprimido a
+   `python pipeline/ejercicios.py` por la entrada estándar.
 3. **Probar.** `python -m pytest pipeline/tests -q` y, dentro de `app/`, `flutter analyze` y `flutter test`.
 4. **Compilar.** Copia el Stockfish `android-armv8` oficial a
    `app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so` y corre, dentro de `app/`,
@@ -81,4 +88,5 @@ gambito que parte en −2 conserva sus continuaciones, y la etiqueta de riesgo q
 ## Licencia
 
 GPL-3.0, porque incluye Stockfish, chessground y dartchess, que son GPL-3.0. Quien reciba el APK tiene derecho al
-código fuente. Las partidas de los ídolos vienen de pgnmentor.com.
+código fuente. Las partidas de los ídolos vienen de pgnmentor.com. Los ejercicios son de la
+base de Lichess, de dominio público (CC0).

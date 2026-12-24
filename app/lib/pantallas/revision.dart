@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../ajedrez.dart';
 import '../app.dart';
 import '../lichess.dart';
+import '../pensar.dart';
+import '../plan.dart';
 import '../revision.dart';
 import '../tablero.dart';
 import '../tema.dart';
@@ -156,6 +158,8 @@ const msRapido = 300, msProfundo = 3000, msMomento = 10000;
 class _Memoria {
   final hechas = <Revisada>[];
   int afinadas = 0;
+  bool preguntado = false;
+  (int, Pensamiento)? dicho; // jugada señalada y qué pasó ahí
 }
 
 final _memorias = <String, _Memoria>{};
@@ -180,9 +184,15 @@ class _PantallaRevisionState extends State<PantallaRevision> {
   bool _verMejor = false;
   String? _fallo;
 
+  /// Mientras la persona piensa, Stockfish trabaja pero no se muestra nada suyo.
+  late bool _pensando = App.i.preguntar && widget.partida.lado != null && _js.length >= 20 && !_m.preguntado;
+  bool _eligiendo = false; // ya señaló la jugada y dice qué pasó
+
   List<String> get _js => widget.partida.jugadas;
   bool get _lista => _hechas.length == _js.length;
   bool get _completa => _lista && _m.afinadas >= _js.length;
+  /// La jugada que más cambió la partida, de cualquiera de los dos.
+  Revisada? get _giro => _hechas.where((r) => r.clase.mala).fold(null, (a, r) => a == null || r.cede > a.cede ? r : a);
   Revisada? get _r => _n > 0 && _n <= _hechas.length ? _hechas[_n - 1] : null;
 
   @override
@@ -213,9 +223,33 @@ class _PantallaRevisionState extends State<PantallaRevision> {
         pantallaDespierta(false);
         setState(() => _fallo = '$e');
       },
-      onDone: () => setState(_analizar),
+      onDone: () {
+        if (!afinar) {
+          _guardarMomento();
+          if (widget.partida.lado != null && widget.analisis == null) {
+            App.i.base.anotarActividad(Area.partidas).then((_) => App.i.refrescar()).ignore();
+          }
+        }
+        setState(_analizar);
+      },
       cancelOnError: true,
     );
+  }
+
+  /// Se guarda cuando hay con qué comparar: lo dicho y la primera lectura completa.
+  void _guardarMomento() {
+    if (_m.dicho case (final int n, final Pensamiento x) when _lista && widget.analisis == null) {
+      final g = _giro;
+      if (g != null) App.i.base.anotarMomento('${widget.partida.lado!.name} ${_js.join(' ')}', n, x, g.indice + 1).ignore();
+    }
+  }
+
+  void _responder([Pensamiento? x]) {
+    _m.preguntado = true;
+    if (x != null) _m.dicho = (_n, x);
+    _guardarMomento();
+    setState(() => _pensando = false);
+    _ir(0);
   }
 
   /// Suelta el motor ya mismo; lo analizado queda guardado y se retoma donde iba.
@@ -274,6 +308,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
 
   @override
   Widget build(BuildContext context) {
+    if (_pensando) return _pregunta(context);
     final p = Tema.de(context), r = _r, sig = _siguiente;
     return Pagina(
       titulo: widget.partida.titulo,
@@ -320,7 +355,10 @@ class _PantallaRevisionState extends State<PantallaRevision> {
               const SizedBox(height: 4),
               Barra((_lista ? _m.afinadas : _hechas.length) / _js.length),
             ],
-            if (_n == 0) _resumen(p) else if (r != null) _explicacion(p, r) else if (_fallo == null)
+            if (_n == 0) ...[
+              if (_m.dicho case (final int n, final Pensamiento x)) _comparacion(p, n, x),
+              _resumen(p),
+            ] else if (r != null) _explicacion(p, r) else if (_fallo == null)
               const Tarjeta(child: Txt('Stockfish todavía no llega a esta jugada.', suave: true)),
             const SizedBox(height: 12),
             Wrap(spacing: 4, runSpacing: 4, children: [for (var i = 0; i < _js.length; i++) _ficha(p, i)]),
@@ -336,6 +374,67 @@ class _PantallaRevisionState extends State<PantallaRevision> {
                 : widget.partida.lado == null ? 'Siguiente error' : 'Mi siguiente error', sig == null ? null : () => _ir(sig))),
           ]),
         ),
+      ]),
+    );
+  }
+
+  String _nombreDe(int n) => '${(n - 1) ~/ 2 + 1}${n.isOdd ? '.' : '...'}${san(jugarTodas(_js.take(n - 1)), _js[n - 1])}';
+
+  Widget _pregunta(BuildContext context) {
+    final p = Tema.de(context);
+    return Pagina(
+      titulo: widget.partida.titulo,
+      child: Column(children: [
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: AspectRatio(aspectRatio: 1, child: Tablero(_t, lado: _lado))),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), children: [
+            Tarjeta(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Txt('Antes de ver a Stockfish', t: 13, suave: true),
+                Txt(_eligiendo ? '¿Qué te pasó en ${_nombreDe(_n)}?' : '¿En qué jugada cambió la partida?', t: 20, fuerte: true),
+                const SizedBox(height: 8),
+                if (_eligiendo)
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final x in Pensamiento.values) Boton(x.nombre, () => _responder(x), principal: false),
+                    TextButton(onPressed: () => setState(() => _eligiendo = false), child: const Txt('Elegir otra jugada')),
+                  ])
+                else
+                  const Txt('Recórrela con las flechas y detente donde creas que se decidió. Luego comparas con Stockfish.', suave: true),
+              ]),
+            ),
+            if (!_eligiendo) ...[
+              const SizedBox(height: 12),
+              Wrap(spacing: 4, runSpacing: 4, children: [for (var i = 0; i < _js.length; i++) _ficha(p, i, oculta: true)]),
+            ],
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 18, 14),
+          child: _eligiendo ? const SizedBox(height: 48) : Row(children: [
+            IconButton(tooltip: 'Jugada anterior', iconSize: 32, onPressed: _n > 0 ? () => _ir(_n - 1) : null, icon: const Icon(Icons.chevron_left)),
+            IconButton(tooltip: 'Jugada siguiente', iconSize: 32, onPressed: _n < _js.length ? () => _ir(_n + 1) : null, icon: const Icon(Icons.chevron_right)),
+            const SizedBox(width: 6),
+            Expanded(child: _n == 0 ? Boton('Ver el análisis', _responder, principal: false) : Boton('Fue aquí', () => setState(() => _eligiendo = true))),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  /// Lo que señaló la persona frente a lo que vio Stockfish.
+  Widget _comparacion(Tema p, int n, Pensamiento x) {
+    final g = _giro, bien = g != null && acertoMomento(n, g.indice + 1);
+    return Tarjeta(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Txt(!_lista ? 'Comparando con Stockfish…' : g == null ? 'No hubo un giro claro' : bien ? 'Viste el momento clave' : 'El giro fue en otra jugada',
+            t: 18, fuerte: true, color: !_lista || g == null ? null : bien ? p.acento : p.ambar),
+        const SizedBox(height: 6),
+        Txt('Señalaste ${_nombreDe(n)}: «${x.nombre.toLowerCase()}».'
+            '${!_lista || g == null || g.indice + 1 == n ? '' : ' Stockfish ve el mayor cambio en ${_nombreDe(g.indice + 1)}.'}'),
+        const SizedBox(height: 6),
+        Txt(x.consejo, t: 14, suave: true),
+        const SizedBox(height: 10),
+        Boton('Ver ${_nombreDe(n)}', () => _ir(n), principal: false),
       ]),
     );
   }
@@ -370,8 +469,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
   Widget _resumen(Tema p) {
     final yo = widget.partida.lado;
     int cuenta(Side s, Clase c) => _hechas.where((r) => r.antes.turn == s && r.clase == c).length;
-    final peores = _hechas.where((r) => r.clase.mala).toList()..sort((a, b) => b.cede.compareTo(a.cede));
-    final giro = peores.firstOrNull;
+    final giro = _giro;
     return Tarjeta(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Txt(_lista ? 'Así fue la partida ${widget.partida.resultado}' : 'Empieza con la flecha derecha', t: 18, fuerte: true),
@@ -397,8 +495,8 @@ class _PantallaRevisionState extends State<PantallaRevision> {
     );
   }
 
-  Widget _ficha(Tema p, int i) {
-    final r = i < _hechas.length ? _hechas[i] : null, activa = i == _n - 1;
+  Widget _ficha(Tema p, int i, {bool oculta = false}) {
+    final r = !oculta && i < _hechas.length ? _hechas[i] : null, activa = i == _n - 1;
     final antes = r?.antes ?? jugarTodas(_js.take(i));
     return InkWell(
       onTap: () => _ir(i + 1),
@@ -407,7 +505,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(color: activa ? p.primario.withValues(alpha: .25) : null, borderRadius: BorderRadius.circular(10)),
         child: Txt('${i.isEven ? '${i ~/ 2 + 1}.' : ''}${san(antes, _js[i])}${r != null && r.clase.mala ? r.clase.signo : ''}',
-            t: 14, fuerte: activa, suave: r == null, color: r != null && (r.clase.mala || r.clase == Clase.gambito) ? colorDe(r.clase, p) : null),
+            t: 14, fuerte: activa, suave: r == null && !oculta, color: r != null && (r.clase.mala || r.clase == Clase.gambito) ? colorDe(r.clase, p) : null),
       ),
     );
   }

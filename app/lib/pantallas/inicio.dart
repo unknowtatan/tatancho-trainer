@@ -10,7 +10,9 @@ import 'cursos.dart';
 import 'estudio.dart';
 import 'leccion.dart';
 import 'libro.dart';
+import 'plan.dart';
 import 'rama.dart';
+import 'tactica.dart';
 import 'revision.dart';
 
 class Inicio extends StatelessWidget {
@@ -68,12 +70,15 @@ class Inicio extends StatelessWidget {
           ),
         ]),
       ),
+      const TarjetaPlan(),
       _fila(Icons.manage_search, p.ambar, 'Analizar mi última partida',
           'La trae de Lichess y te explica jugada tras jugada.', () => analizarUltima(context)),
       _fila(Icons.healing, p.rojo, 'Mis errores',
           r.errores == 0 ? 'Descubre por qué pierdes y entrena con tus propias partidas.' : 'Lo que más repites, convertido en lecciones.',
           () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaEstudio())),
           pie: r.errores == 0 ? null : '${r.erroresHoy} para hoy de ${r.errores}'),
+      _fila(Icons.extension, p.violeta, 'Táctica y finales', 'Ejercicios a tu nivel: empieza con un examen corto y refuerza lo que más te cuesta.',
+          () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaTactica()))),
       const SizedBox(height: 22),
       const Txt('¿Qué estudias hoy?', t: 20, fuerte: true),
       const SizedBox(height: 4),

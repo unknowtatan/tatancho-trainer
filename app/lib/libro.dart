@@ -4,7 +4,10 @@ import 'package:sqflite/sqflite.dart';
 import 'ajedrez.dart';
 import 'base.dart';
 import 'cursos.dart' show prepararCursos;
+import 'ejercicios.dart' show prepararEjercicios;
 import 'errores.dart' show prepararErrores;
+import 'pensar.dart' show prepararPensar;
+import 'plan.dart' show prepararPlan;
 import 'estilo.dart';
 import 'motor.dart';
 
@@ -70,6 +73,9 @@ Future<void> prepararLibros(DatabaseExecutor d) async {
       'PRIMARY KEY (username, epd, uci, account))');
   await prepararErrores(d);
   await prepararCursos(d);
+  await prepararEjercicios(d);
+  await prepararPensar(d);
+  await prepararPlan(d);
 }
 
 /// Las líneas de [x] con [uci] incluida. Una jugada que el libro no trae vale, como mucho, lo que su
