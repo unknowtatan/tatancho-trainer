@@ -164,28 +164,25 @@ class _PantallaLibroState extends State<PantallaLibro> {
     }) : null);
   }
 
-  void _calcular() {
+  Future<void> _calcular() async {
+    final (n, _) = await App.i.base.avanceLibro(_l);
+    if (!mounted || _trabajo != null) return;
     setState(() {
       _fallo = null;
       _listo = false;
+      _n = _desde = n;
     });
     _reloj..reset()..start();
-    _desde = -1;
     var fin = false;
     pantallaDespierta(true);
     _trabajo = App.i.base.recorrer(_l, motor: App.i.motor, alTerminar: () => fin = true).listen(
       (x) {
-        // Lo que ya estaba guardado pasa volando: no se redibuja ni cuenta para medir.
-        _n = x.$1;
-        _ultima = x.$2;
-        if (_desde < 0 && _reloj.elapsedMilliseconds < 1000) return;
-        if (_desde < 0) {
-          _desde = _n;
-          _reloj..reset()..start();
-        }
-        setState(() {});
+        if (x.$1 <= _n) return; // lo que ya estaba guardado
+        setState(() {
+          _n = x.$1;
+          _ultima = x.$2;
+        });
         if (_aqui == null) _leer();
-        _reloj.start();
       },
       onError: (Object e) {
         _pausar();
@@ -237,7 +234,7 @@ class _PantallaLibroState extends State<PantallaLibro> {
   }
 
   /// Segundos por posición de esta tanda; antes de tener datos, la estimación general.
-  double get _ritmo => _desde < 0 || _n - _desde < 5 ? _segundos : _reloj.elapsedMilliseconds / 1000 / (_n - _desde);
+  double get _ritmo => _n - _desde < 5 ? _segundos : _reloj.elapsedMilliseconds / 1000 / (_n - _desde);
 
   Future<void> _quitar() async {
     final nav = Navigator.of(context);
