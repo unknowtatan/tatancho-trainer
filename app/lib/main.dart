@@ -161,7 +161,7 @@ class _MarcoState extends State<Marco> {
               width: 52, height: 52,
               child: OverflowBox(
                 alignment: Alignment.topCenter, maxHeight: 110, maxWidth: 92,
-                child: Personaje([for (final r in _perfil?.premios ?? const <Premio>[]) if (r.puesta) r], alto: 98, etapa: _perfil?.numeroEtapa ?? 0),
+                child: Personaje([for (final r in _perfil?.premios ?? const <Premio>[]) if (r.puesta) r], alto: 98, etapa: etapas.length - 1),
               ),
             ),
           ),
