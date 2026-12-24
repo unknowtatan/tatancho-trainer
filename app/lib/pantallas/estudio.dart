@@ -5,11 +5,13 @@ import '../errores.dart';
 import '../lichess.dart';
 import '../motor.dart';
 import '../pensar.dart';
+import '../ventajas.dart';
 import '../tema.dart';
 import 'inicio.dart' show conAvance;
 import '../ejercicios.dart';
 import 'leccion.dart';
 import 'tactica.dart';
+import 'ventaja.dart';
 
 String _uno(double x) => x.toStringAsFixed(1).replaceFirst('.', ',');
 int _pc(int a, int b) => b == 0 ? 0 : (100 * a / b).round();
@@ -25,6 +27,8 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
   Diagnostico? _d;
   int _lecciones = 0, _hoy = 0;
   (int, int, Pensamiento?) _momentos = (0, 0, null);
+  List<Ventaja> _porGanar = const [];
+  int _conVentaja = 0;
   bool _activo = false, _parar = false;
   String _texto = '';
   double? _fraccion;
@@ -43,12 +47,16 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
 
   Future<void> _leer() async {
     final d = await App.i.base.diagnostico(), r = await App.i.base.resumen(), m = await App.i.base.momentos();
+    await App.i.base.rescatarVentajas();
+    final v = await App.i.base.ventajas(), todas = await App.i.base.ventajas(soloHoy: false);
     if (!mounted) return;
     setState(() {
       _d = d;
       _lecciones = r.errores;
       _hoy = r.erroresHoy;
       _momentos = m;
+      _porGanar = v;
+      _conVentaja = todas.length;
     });
   }
 
@@ -143,6 +151,15 @@ class _PantallaEstudioState extends State<PantallaEstudio> {
             ],
           ]),
         ),
+        if (_conVentaja > 0)
+          _bloque('Ganar lo ganado', [
+            Txt('En $_conVentaja ${_conVentaja == 1 ? 'partida estuviste' : 'partidas estuviste'} claramente mejor y no ganaste. Juégalas otra vez desde ahí.'),
+            const SizedBox(height: 12),
+            Boton(_porGanar.isEmpty ? 'Nada por hoy' : 'Jugar una · ${_porGanar.length} para hoy', _porGanar.isEmpty ? null : () async {
+              await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PantallaVentaja(_porGanar.first)));
+              _leer();
+            }, principal: false, icono: Icons.emoji_events_outlined),
+          ]),
         if (d != null && n > 0 && !d.basta)
           Tarjeta(child: Txt('Con ${Diagnostico.minimo} partidas te digo qué se repite. Van $n.', suave: true)),
         if (d != null && d.basta && n < 50)

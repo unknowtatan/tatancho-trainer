@@ -1,11 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as ruta;
 
 import 'base.dart';
 import 'ejercicios.dart';
 import 'evolucion.dart';
 import 'lichess.dart';
 import 'motor.dart';
+import 'respaldo.dart';
 
 /// Lo que comparten todas las pantallas.
 class App {
@@ -48,6 +52,26 @@ class App {
     i.sonar = await b.meta('sonar') != '0';
     // Lo que el libro ya sabe llega a las lecciones aunque el contenido se haya actualizado.
     i.evolucion.ensenarLibros().then((_) => i.refrescar()).ignore();
+  }
+
+  static void Function() alReiniciar = () {};
+
+  /// Deja [archivo], ya revisado, como base de la app y vuelve a empezar con él. Si no abre, regresa la de antes.
+  Future<void> restaurarDe(String archivo) async {
+    final destino = base.db.path;
+    motor.detener();
+    await base.db.close();
+    try {
+      await restaurar(archivo, destino);
+      await iniciar();
+    } catch (_) {
+      final previa = File(ruta.join(ruta.dirname(destino), 'antes-de-restaurar.db'));
+      if (await previa.exists()) await previa.rename(destino);
+      await iniciar();
+      rethrow;
+    } finally {
+      alReiniciar();
+    }
   }
 
   void refrescar() => cambios.value++;

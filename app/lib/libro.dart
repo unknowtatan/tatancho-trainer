@@ -8,6 +8,7 @@ import 'ejercicios.dart' show prepararEjercicios;
 import 'errores.dart' show prepararErrores;
 import 'pensar.dart' show prepararPensar;
 import 'plan.dart' show prepararPlan;
+import 'ventajas.dart' show prepararVentajas;
 import 'estilo.dart';
 import 'motor.dart';
 
@@ -76,6 +77,7 @@ Future<void> prepararLibros(DatabaseExecutor d) async {
   await prepararEjercicios(d);
   await prepararPensar(d);
   await prepararPlan(d);
+  await prepararVentajas(d);
 }
 
 /// Las líneas de [x] con [uci] incluida. Una jugada que el libro no trae vale, como mucho, lo que su

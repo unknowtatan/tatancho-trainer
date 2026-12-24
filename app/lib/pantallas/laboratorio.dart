@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as ruta;
 
 import '../app.dart';
+import '../respaldo.dart';
 import '../motor.dart';
 import '../tema.dart';
 import 'analisis.dart';
@@ -67,6 +71,48 @@ class Ajustes extends StatefulWidget {
 }
 
 class _AjustesState extends State<Ajustes> {
+  Future<String> _temporal(String n) async => ruta.join(ruta.dirname(App.i.base.db.path), n);
+
+  Future<void> _guardarCopia() async {
+    final f = await _temporal('copia.db'), h = DateTime.now();
+    try {
+      await volcarRespaldo(App.i.base.db, f);
+      final ok = await canalNativo.invokeMethod<bool>('guardarArchivo',
+          {'ruta': f, 'nombre': 'tatancho-trainer-${h.year}-${'${h.month}'.padLeft(2, '0')}-${'${h.day}'.padLeft(2, '0')}.db'});
+      if (mounted && ok == true) aviso(context, 'Copia guardada.');
+    } catch (e) {
+      if (mounted) aviso(context, 'No se pudo guardar la copia: $e');
+    } finally {
+      if (await File(f).exists()) await File(f).delete();
+    }
+  }
+
+  Future<void> _recuperar() async {
+    final f = await _temporal('recuperar.db');
+    try {
+      if (await canalNativo.invokeMethod<bool>('traerArchivo', f) != true) return;
+      final no = await revisarRespaldo(f);
+      if (!mounted) return;
+      if (no != null) return aviso(context, no);
+      final si = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('¿Reemplazar tu progreso?'),
+          content: const Text('Lo que hay en este celular se cambia por lo de la copia: lecciones, repasos, rivales y racha.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Reemplazar')),
+          ],
+        ),
+      );
+      if (si == true) await App.i.restaurarDe(f);
+    } catch (e) {
+      if (mounted) aviso(context, 'No se pudo recuperar la copia: $e');
+    } finally {
+      if (await File(f).exists()) await File(f).delete();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Tema.de(context);
@@ -99,6 +145,17 @@ class _AjustesState extends State<Ajustes> {
           FutureBuilder(future: a.base.meta('lichess_user'), builder: (_, s) => Txt('${s.data ?? ''} en Lichess')),
           const SizedBox(height: 4),
           const Txt('Para entrenar a otra persona, instala la app en su celular: al abrirla le pedirá su usuario.', t: 14, suave: true),
+        ]),
+      ),
+      Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Txt('Copia de seguridad', t: 18, fuerte: true), const SizedBox(height: 6),
+          const Txt('Tu progreso vive solo en este celular. Guarda una copia donde quieras y recupérala si cambias de teléfono.', t: 14, suave: true),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            Boton('Guardar copia', _guardarCopia, principal: false, icono: Icons.save_alt),
+            Boton('Recuperar', _recuperar, principal: false, icono: Icons.restore),
+          ]),
         ]),
       ),
       Tarjeta(

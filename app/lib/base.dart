@@ -115,7 +115,7 @@ class Base {
             await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
           }
         }
-        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves', 'exercise_level', 'exercise_log', 'checkins', 'activity']) {
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books', 'book_positions', 'studied_games', 'mistakes', 'courses', 'duels', 'duel_moves', 'exercise_level', 'exercise_log', 'checkins', 'activity', 'advantages']) {
           await traer(x);
         }
         await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");

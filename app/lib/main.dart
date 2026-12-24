@@ -28,6 +28,7 @@ Future<void> main() async {
   } catch (e) {
     error = e;
   }
+  App.alReiniciar = () => runApp(Raiz(key: UniqueKey()));
   runApp(error == null ? const Raiz() : _Error(error));
 }
 

@@ -14,6 +14,7 @@ import 'libro.dart';
 import 'lichess.dart';
 import 'motor.dart';
 import 'revision.dart';
+import 'ventajas.dart';
 
 typedef Avance = void Function(String texto, double? fraccion);
 
@@ -439,7 +440,13 @@ class Evolucion {
         lecciones++;
       }
     }
+    // Si no ganaste y estuviste claramente mejor, esa posición vuelve para que la ganes.
+    final v = g.puntos(yo) < 1 ? primeraVentaja(rs, lado) : null;
     await base.db.transaction((t) async {
+      if (v != null) {
+        await t.insert('advantages', {'epd': epdDe(v.antes), 'game_id': g.id, 'rival': rival, 'cp': mio(rs[v.indice - 1].cp), 'due_day': hoy},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
       await t.insert('studied_games', {
         'game_id': g.id, 'played_ms': g.fecha.millisecondsSinceEpoch, 'speed': g.ritmo, 'side': lado == Side.white ? 'w' : 'b',
         'rival': rival, 'points': g.puntos(yo), 'ending': g.estado, 'course': curso,

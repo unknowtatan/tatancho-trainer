@@ -35,7 +35,8 @@ class Plan {
   Area? get sigue {
     Area? r;
     var menos = 1.0;
-    for (final MapEntry(:key, :value) in metas.entries) {
+    // A igual atraso, primero lo que más peso tiene en la semana.
+    for (final MapEntry(:key, :value) in metas.entries.toList()..sort((a, b) => b.value.compareTo(a.value))) {
       final x = (hechas[key] ?? 0) / value;
       if (x < menos) {
         menos = x;
@@ -68,7 +69,7 @@ class Plan {
     }
     final peor = perdido.entries.reduce((a, b) => b.value > a.value ? b : a).key;
     return Plan({...metas, Area.partidas: 2}, hechas, personal: true,
-        motivo: 'El ${(100 * parte(peor)).round()} % de lo que pierdes está en ${peor.nombre.toLowerCase()}.');
+        motivo: 'El ${(100 * parte(peor)).round()} % de lo que pierdes está en ${switch (peor) { Fase.apertura => 'la apertura', Fase.medio => 'el medio juego', Fase.finales => 'el final' }}.');
   }
 }
 

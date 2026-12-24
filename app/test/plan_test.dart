@@ -8,6 +8,7 @@ import 'package:tatancho_trainer/pantallas/revision.dart';
 import 'package:tatancho_trainer/pensar.dart';
 import 'package:tatancho_trainer/plan.dart';
 import 'package:tatancho_trainer/revision.dart';
+import 'package:tatancho_trainer/saludo.dart';
 import 'package:tatancho_trainer/tema.dart';
 
 import 'ayudas.dart';
@@ -61,6 +62,26 @@ void main() {
     final todo = Plan(x.metas, x.metas, personal: false);
     expect(todo.sigue, isNull);
     expect(todo.cumplidas, todo.total);
+  });
+
+  test('el saludo propone con datos reales, empieza por el plan y rota', () async {
+    final r = await b.resumen(), x = await b.plan();
+    for (var d = 0; d < 12; d++) {
+      final s = ideas(r, x, dia: d, curso: 'Gambito Halloween');
+      expect(s.map((e) => e.hacer).toSet().length, s.length);
+      expect(s.first.hacer, x.sigue == Area.aperturas ? Hacer.curso : Hacer.tactica);
+      expect(s.any((e) => e.hacer == Hacer.ventaja), isFalse); // no hay ninguna por ganar
+      expect(s.any((e) => e.texto.contains(RegExp(r'\b0 '))), isFalse);
+    }
+    expect(ideas(r, x, dia: 1, curso: 'X')[1].hacer, isNot(ideas(r, x, dia: 2, curso: 'X')[1].hacer));
+    expect(ideas(r, x, dia: 1, porGanar: 1).firstWhere((e) => e.hacer == Hacer.ventaja).texto, contains('1 partida en que'));
+    // En cada inicio se dice distinto, y siempre con el número correcto.
+    final frases = {for (var v = 0; v < 6; v++) ideas(r, x, dia: 1, vez: v, porGanar: 4).firstWhere((e) => e.hacer == Hacer.ventaja).texto};
+    expect(frases.length, 3);
+    expect(frases.every((f) => f.contains('4')), isTrue);
+    final lleno = Plan(x.metas, x.metas, personal: false);
+    expect(ideas(r, lleno, dia: 3), isNotEmpty);
+    expect([3, 8, 15, 22].map((h) => saludo(DateTime(2026, 1, 1, h))), ['Buenas noches', 'Buenos días', 'Buenas tardes', 'Buenas noches']);
   });
 
   test('los momentos señalados se guardan una vez y se resumen', () async {
@@ -122,6 +143,11 @@ void main() {
       await t.pump();
     }
     expect(find.text('1 de $sesionesSemana'), findsOneWidget);
+    expect(find.textContaining(RegExp('^Buen[oa]s ')), findsOneWidget);
+    final antes = t.widget<Txt>(find.byType(Txt).at(1)).s;
+    await t.tap(find.text('Otra idea'));
+    await t.pump();
+    expect(t.widget<Txt>(find.byType(Txt).at(1)).s, isNot(antes));
     await t.tap(find.text('Ver toda la semana'));
     await t.pump();
     expect(find.text('1 de 4'), findsOneWidget);
