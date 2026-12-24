@@ -461,7 +461,8 @@ class _PantallaPartidaState extends State<PantallaPartida> {
   final _azar = math.Random();
   String _estado = '';
   var _turno = 0;
-  // Por cada jugada del bot (índice en _js): cuántas partidas la respaldan; 0 = la eligió Stockfish.
+  // Por cada jugada del bot (índice en _js): cuántas partidas la respaldan; negativo = de otros jugadores;
+  // 0 = la eligió Stockfish.
   final _origen = <int, int>{};
 
   PlayerSide get _mio => widget.yo == Side.white ? PlayerSide.white : PlayerSide.black;
@@ -542,11 +543,11 @@ class _PantallaPartidaState extends State<PantallaPartida> {
   Widget _procedencia(BuildContext c) {
     final p = Tema.de(c), libro = widget.rama != null ? 'Así te responden' : widget.duelos > 0 ? 'Así te jugó' : 'Así juega contra otros';
     final claves = _origen.keys.toList()..sort();
-    final n = _origen[claves.last]!, reales = _origen.values.where((x) => x > 0).length;
+    final o = _origen[claves.last]!, n = o.abs(), reales = _origen.values.where((x) => x != 0).length;
     // Primera jugada de la racha final de Stockfish: por transposición se puede volver al libro.
     var desde = claves.last;
     for (final k in claves.reversed) {
-      if (_origen[k]! > 0) break;
+      if (_origen[k]! != 0) break;
       desde = k;
     }
     return Tarjeta(
@@ -555,7 +556,7 @@ class _PantallaPartidaState extends State<PantallaPartida> {
           Icon(n > 0 ? Icons.menu_book : Icons.memory, color: n > 0 ? p.acento : p.ambar),
           const SizedBox(width: 10),
           Expanded(
-            child: Txt(n > 0 ? '$libro · $n ${n == 1 ? 'partida' : 'partidas'}'
+            child: Txt(n > 0 ? '${o < 0 ? 'Así responden otros jugadores' : libro} · $n ${n == 1 ? 'partida' : 'partidas'}'
                 : 'Stockfish ${widget.elo.clamp(1320, 3190)} desde la jugada ${desde ~/ 2 + 1}',
                 fuerte: true, color: n > 0 ? p.acento : p.ambar),
           ),

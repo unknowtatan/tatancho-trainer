@@ -10,6 +10,7 @@ import 'ajedrez.dart';
 import 'base.dart';
 import 'errores.dart';
 import 'estilo.dart';
+import 'gente.dart';
 import 'libro.dart';
 import 'lichess.dart';
 import 'motor.dart';
@@ -201,8 +202,11 @@ class Evolucion {
       final antes = await base.arbolPropio(epdDe(jugarTodas(js.take(js.length - 1))), mio: false);
       veces = antes.where((f) => f['uci'] == js.last).firstOrNull?['n'] as int? ?? 0;
     }
+    final g = (await Gente.obtener()).en(epd).where((c) => c.uci == b.uci).firstOrNull;
+    final rinde = g == null || g.n < 100 ? null : (100 * (l.lado == Side.white ? g.puntos : g.n - g.puntos) / g.n).round();
     final texto = '${san(p, b.uci)} ${Rasgos.de(p, b.uci).idea}. Tu libro: ${textoEval(b.cp)}, riesgo ${riesgo(b.cp)}.'
-        '${veces == 0 ? '' : ' Te han llegado aquí ${veces == 1 ? 'una vez' : '$veces veces'}.'}';
+        '${veces == 0 ? '' : ' Te han llegado aquí ${veces == 1 ? 'una vez' : '$veces veces'}.'}'
+        '${rinde == null ? '' : ' En ${g!.n} partidas de otros jugadores rindió $rinde %.'}';
     // Tus líneas propias y las de los ídolos piden una jugada concreta: no se tocan.
     final filas = await base.db.rawQuery(
         "SELECT l.*, p.epd FROM lessons l JOIN positions p ON p.id=l.position_id WHERE p.epd=? AND l.active=1 "
@@ -741,7 +745,8 @@ class Evolucion {
   static const _autor = {'tal': 'Tal', 'marshall': 'Marshall', 'morphy': 'Morphy'};
 
   /// Rival de práctica en una línea maestra: contesta como te contestan de verdad, con las mismas
-  /// frecuencias. Fuera de tus partidas sigue Stockfish al nivel pedido.
+  /// frecuencias. Fuera de tus partidas contesta como otros jugadores, y después sigue Stockfish al nivel pedido.
+  /// El número dice cuántas partidas la respaldan: positivo si son tuyas, negativo si son de otros, 0 si es Stockfish.
   Future<(String, int)> jugadaDeRama(int elo, Position p, math.Random azar) async {
     final libro = (await base.arbolPropio(epdDe(p), mio: false)).where((f) => (f['n'] as int) >= 2).toList();
     final total = libro.fold(0, (s, f) => s + (f['n'] as int));
@@ -750,6 +755,14 @@ class Evolucion {
       for (final f in libro) {
         k -= f['n'] as int;
         if (k < 0) return (f['uci'] as String, total);
+      }
+    }
+    // Sin partidas tuyas, contesta como contesta la gente.
+    final gente = (await Gente.obtener()).usuales(epdDe(p)), suma = gente.fold(0, (s, c) => s + c.n);
+    if (suma > 0) {
+      var k = azar.nextInt(suma);
+      for (final c in gente) {
+        if ((k -= c.n) < 0) return (c.uci, -suma);
       }
     }
     return (await motor.jugadaConElo(p.fen, elo), 0);

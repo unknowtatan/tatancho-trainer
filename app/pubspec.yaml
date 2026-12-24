@@ -29,4 +29,5 @@ flutter:
     - assets/ejercicios.db
     - assets/ejercicios.txt
     - assets/version.txt
+    - assets/gente.txt
     - assets/STOCKFISH.txt

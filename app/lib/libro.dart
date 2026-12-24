@@ -10,6 +10,7 @@ import 'pensar.dart' show prepararPensar;
 import 'plan.dart' show prepararPlan;
 import 'ventajas.dart' show prepararVentajas;
 import 'estilo.dart';
+import 'gente.dart';
 import 'motor.dart';
 
 /// Tiempo de cada posición de un libro y de las críticas.
@@ -199,7 +200,8 @@ extension Libros on Base {
   }
 
   /// Hacia dónde sigue el libro y con qué peso. En tu turno, solo la mejor. En el del rival, la mejor de
-  /// Stockfish y las que más te juegan en tus partidas; donde no hay ejemplos, solo las dos mejores de Stockfish.
+  /// Stockfish y las que más te juegan en tus partidas; si faltan, las que más juega la gente, y donde tampoco hay,
+  /// solo las dos mejores de Stockfish.
   Future<Map<String, double>> _ramas(Libro l, List<String> js, Position p, Pensado x, int ancho) async {
     final mio = p.turn == l.lado, mejor = x.lineas.first.uci;
     final propias = await arbolPropio(epdDe(p), mio: mio); // tus partidas con ese mismo bando
@@ -208,10 +210,19 @@ extension Libros on Base {
       final habito = propias.firstOrNull?['uci'] as String?;
       return {habito != null && antesDeLaFirma(l, js) ? habito : mejor: 1};
     }
-    final humanas = [for (final f in propias) if (f['uci'] != mejor) f['uci'] as String].take(ancho - 1);
+    // Primero lo que te juegan a ti; si faltan ejemplos, lo que juega la gente en esa posición.
+    final gente = (await Gente.obtener()).usuales(epdDe(p));
+    final humanas = {
+      for (final f in propias) if (f['uci'] != mejor) f['uci'] as String,
+      for (final c in gente) if (c.uci != mejor) c.uci,
+    }.take(ancho - 1);
     final elegidas = [mejor, ...humanas, if (humanas.isEmpty && ancho > 1 && x.lineas.length > 1) x.lineas[1].uci];
-    int veces(String u) => propias.where((f) => f['uci'] == u).firstOrNull?['n'] as int? ?? 0;
-    final total = elegidas.fold(0, (s, u) => s + veces(u));
+    // Con pocas partidas tuyas pesa más la muestra grande; con muchas, mandan las tuyas.
+    final mias = propias.fold(0, (s, f) => s + (f['n'] as int)), todas = gente.fold(0, (s, c) => s + c.n);
+    double veces(String u) =>
+        (propias.where((f) => f['uci'] == u).firstOrNull?['n'] as int? ?? 0) +
+        (todas == 0 || mias >= 20 ? 0 : (20 - mias) * (gente.where((c) => c.uci == u).firstOrNull?.n ?? 0) / todas);
+    final total = elegidas.fold(0.0, (s, u) => s + veces(u));
     return {for (final u in elegidas) u: (1 / elegidas.length + (total == 0 ? 1 / elegidas.length : veces(u) / total)) / 2};
   }
 }

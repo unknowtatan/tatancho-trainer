@@ -35,6 +35,9 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
   Stockfish. Empieza en 1600 y sube 200 cada vez que lo logras.
 - **Como en una partida:** ejercicios mezclados sin decir el tema, y «Calcula sin mover», en que la línea entera se
   resuelve con las piezas quietas. Empieza en 2 jugadas propias y sube a 4 según aciertes.
+- **Respuestas humanas del Halloween:** `assets/gente.txt` resume 45.212 partidas públicas de Lichess (CC0), solo con
+  conteos. Completa el libro y el sparring donde faltan partidas tuyas. Se regenera con `pipeline/halloween_lichess.py`,
+  `halloween_jugadas.py` y `halloween_arbol.py`, que necesitan `pyarrow`.
 - **Varios jugadores:** cada persona tiene su propia base en el celular. En Ajustes, «Cambiar de jugador» cierra la
   sesión y permite abrir uno guardado o empezar con uno nuevo.
 - **Copia de seguridad:** guarda todo tu progreso en un archivo y lo recupera en otro teléfono, desde Ajustes.
