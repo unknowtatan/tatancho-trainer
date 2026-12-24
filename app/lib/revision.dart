@@ -77,7 +77,8 @@ enum Clase {
 /// Una jugada ya explicada. Los centipeones de [cp] se miden desde las blancas.
 class Revisada {
   const Revisada(this.indice, this.antes, this.uci, this.clase, this.cp, this.cede, this.mejor, this.lineaMejor,
-      this.replica, this.texto);
+      this.replica, this.texto, {this.critica = false});
+  final bool critica; // recibió la búsqueda larga
   final int indice, cp;
   final Position antes;
   final String uci, mejor;
@@ -217,13 +218,27 @@ Clase _clase(double cede, bool mejor) => mejor
     ? Clase.mejor
     : cede < 5 ? Clase.buena : cede < 10 ? Clase.imprecision : cede < 15 ? Clase.error : Clase.grave;
 
+/// Material que entrega la jugada en la línea del motor, si otra candidata no lo entregaba. Null si no
+/// es un sacrificio demostrable: lo que se recupera es táctica, y lo ya perdido no se sacrifica.
+int? _entrega(Position p, List<Linea> ls, String u, List<String> linea) {
+  if (Rasgos.de(p, u).sacrificio < 2) return null;
+  final n = saldo(p, linea, p.turn);
+  if (n == null || n > -2) return null;
+  final otras = [for (final l in ls) if (l.uci != u) saldo(p, l.pv.split(' '), p.turn)].nonNulls;
+  return otras.any((x) => x >= n + 2) ? -n : null;
+}
+
 /// Recorre la partida y entrega cada jugada explicada en cuanto está lista. Todo sale de Stockfish
 /// y del tablero; si algo no se puede demostrar en la línea del motor, no se afirma.
-Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? base, int ms = 300}) async* {
+///
+/// Con [msCritico] cada jugada cuesta [ms] y los momentos críticos se comparan otra vez con ese tiempo:
+/// sospecha de error, mate que se escapa, sacrificio, gambito propio o una sola jugada buena.
+/// [desde] retoma una pasada interrumpida.
+Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? base, int ms = 300, int? msCritico, int desde = 0}) async* {
   Future<List<Linea>> pensar(Position p) async => p.isGameOver ? const [] : motor.analizar(p.fen, multipv: 2, ms: ms);
-  Position p = Chess.initial;
+  var p = jugarTodas(jugadas.take(desde));
   var ls = await pensar(p);
-  for (final (i, u) in jugadas.indexed) {
+  for (final (i, u) in jugadas.indexed.skip(desde)) {
     final d = jugar(p, u), mueve = p.turn;
     final siguientes = await pensar(d);
     var mejor = ls.first;
@@ -231,9 +246,17 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     var linea = [u, if (siguientes.isNotEmpty) ...siguientes.first.pv.split(' ')];
     var cede = u == mejor.uci ? 0.0 : math.max(0.0, victoria(mejor.cp) - victoria(cp));
     final gambito = yo == mueve ? cursoDe(jugadas.sublist(0, i), u) : null;
-    if ((cede >= 4 || (mejor.cp > 9000 && cp < 9000)) && !d.isGameOver) {
-      // Antes de llamarla mala, una segunda mirada más larga que compara las dos en la misma posición.
-      final a = await motor.analizarCon(p.fen, u, ms: ms * 3);
+    final recaptura = i > 0 && _captura(p, u) && u.substring(2, 4) == jugadas[i - 1].substring(2, 4);
+    final dudosa = cede >= 4 || (mejor.cp > 9000 && cp < 9000);
+    final unica = ls.length > 1 && !recaptura && victoria(ls[0].cp) - victoria(ls[1].cp) >= 12 && victoria(ls[1].cp) < 75;
+    final critica = msCritico != null && !d.isGameOver && ls.length > 1 &&
+        (dudosa || unica || gambito != null || Rasgos.de(p, u).sacrificio >= 2);
+    if (critica || (msCritico == null && dudosa && !d.isGameOver)) {
+      // Una segunda mirada más larga que compara las candidatas en la misma posición.
+      final a = critica
+          ? await motor.analizar(p.fen, ms: msCritico, solo: {u, ls[0].uci, ls[1].uci}.toList())
+          : await motor.analizarCon(p.fen, u, ms: ms * 3);
+      if (critica) ls = a;
       final l = a.firstWhere((x) => x.uci == u);
       mejor = a.first;
       cp = l.cp;
@@ -247,7 +270,6 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     if (mateIdo && clase.index < Clase.error.index) clase = Clase.error;
     final lineaMejor = mejor.pv.split(' ');
     final replica = linea.length > 1 ? linea[1] : null;
-    final recaptura = i > 0 && _captura(p, u) && u.substring(2, 4) == jugadas[i - 1].substring(2, 4);
     final tu = yo == mueve, texto = [queHace(p, u)];
     String v(String tuyo, String ajeno) => tu ? tuyo : ajeno; // «pierdes» / «las negras pierden»
     final quien = tu ? '' : '${_bando(mueve)} ';
@@ -275,6 +297,8 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
       final fin = saldo(p, lineaMejor, mueve);
       texto.add('Mejor era ${queHace(p, mejor.uci).replaceFirst(' ', ': ')}'
           '${fin != null && suyo != null && fin > math.max(0, suyo) && mejor.cp >= 100 && mejor.cp < 9000 ? ' En su línea ${quien.isEmpty ? 'ganas' : '${quien}ganan'} ${_valor(fin)}.' : ''}');
+    } else if (_entrega(p, ls, u, linea) case final n? when cp >= -100 && cp < 9000) {
+      texto.add('Es un sacrificio de verdad: $quien${v('entregas', 'entregan')} ${_valor(n)} y Stockfish lo sostiene.');
     } else if (p.legalMoves.values.fold(0, (n, s) => n + s.size) == 1) {
       texto.add('Era la única jugada legal.');
     } else if (esMejor && !recaptura && ls.length > 1 && ls.first.uci == u && !d.isCheckmate &&
@@ -287,7 +311,7 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     }
     final blancas = mueve == Side.white ? cp : -cp;
     texto.add(d.isCheckmate ? 'Fin de la partida.' : d.isGameOver ? 'La partida termina en tablas.' : situacion(blancas, yo));
-    yield Revisada(i, p, u, clase, blancas, cede, mejor.uci, lineaMejor, replica, texto);
+    yield Revisada(i, p, u, clase, blancas, cede, mejor.uci, lineaMejor, replica, texto, critica: critica);
     p = d;
     ls = siguientes;
   }

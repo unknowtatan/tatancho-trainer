@@ -133,6 +133,11 @@ class Motor {
         return s.last.split(' ')[1];
       });
 
+  /// Corta la búsqueda en curso: Stockfish responde de inmediato con lo que lleve.
+  void detener() {
+    if (_oyente != null) _enviar('stop');
+  }
+
   void cerrar() {
     final p = _proceso;
     _proceso = null;

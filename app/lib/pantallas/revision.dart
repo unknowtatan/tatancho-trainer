@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ajedrez.dart';
@@ -149,18 +150,30 @@ Color colorDe(Clase c, Tema p) => switch (c) {
       Clase.imprecision => p.ambar, _ => p.rojo,
     };
 
+const msRapido = 300, msProfundo = 3000, msMomento = 10000;
+
+/// Lo ya analizado de una partida. Vive mientras la app esté abierta: volver a entrar no repite trabajo.
+class _Memoria {
+  final hechas = <Revisada>[];
+  int afinadas = 0;
+}
+
+final _memorias = <String, _Memoria>{};
+
 /// La partida jugada tras jugada: tablero, gráfica de ventaja y la explicación de cada una.
 class PantallaRevision extends StatefulWidget {
   const PantallaRevision(this.partida, {super.key, this.analisis});
   final Partida partida;
-  final Stream<Revisada> Function()? analisis; // las pruebas lo dan hecho
+  final Stream<Revisada> Function(int ms, int desde)? analisis; // las pruebas lo dan hecho
   @override
   State<PantallaRevision> createState() => _PantallaRevisionState();
 }
 
 class _PantallaRevisionState extends State<PantallaRevision> {
   final _t = TableroControl();
-  final _hechas = <Revisada>[];
+  late final _m = widget.analisis != null ? _Memoria()
+      : _memorias.putIfAbsent('${widget.partida.lado} ${_js.join(' ')}', _Memoria.new);
+  List<Revisada> get _hechas => _m.hechas;
   StreamSubscription<Revisada>? _trabajo;
   late Side _lado = widget.partida.lado ?? Side.white;
   int _n = 0; // jugadas mostradas; 0 es la posición inicial
@@ -169,6 +182,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
 
   List<String> get _js => widget.partida.jugadas;
   bool get _lista => _hechas.length == _js.length;
+  bool get _completa => _lista && _m.afinadas >= _js.length;
   Revisada? get _r => _n > 0 && _n <= _hechas.length ? _hechas[_n - 1] : null;
 
   @override
@@ -177,19 +191,56 @@ class _PantallaRevisionState extends State<PantallaRevision> {
     _analizar();
   }
 
+  /// Primero una pasada rápida, para leer de una vez; después cada jugada se afina con 3 segundos y los momentos
+  /// críticos con 10.
   void _analizar() {
+    _trabajo?.cancel();
     _fallo = null;
-    _hechas.clear();
-    _trabajo = (widget.analisis?.call() ?? revisar(App.i.motor, _js, yo: widget.partida.lado, base: App.i.base)).listen(
-      (r) => setState(() => _hechas.add(r)),
-      onError: (Object e) => setState(() => _fallo = '$e'),
+    _despierta(!_completa);
+    if (_completa) return;
+    final afinar = _lista, desde = afinar ? _m.afinadas : _hechas.length;
+    final ms = afinar ? msProfundo : msRapido;
+    _trabajo = (widget.analisis?.call(ms, desde) ??
+            revisar(App.i.motor, _js, yo: widget.partida.lado, base: App.i.base, ms: ms, msCritico: afinar ? msMomento : null, desde: desde))
+        .listen(
+      (r) => setState(() {
+        if (!afinar) return _hechas.add(r);
+        _hechas[r.indice] = r;
+        _m.afinadas = r.indice + 1;
+        if (_verMejor && r.indice == _n - 1 && r.uci == r.mejor) _alternar();
+      }),
+      onError: (Object e) {
+        _despierta(false);
+        setState(() => _fallo = '$e');
+      },
+      onDone: () => setState(_analizar),
       cancelOnError: true,
     );
   }
 
+  /// Suelta el motor ya mismo; lo analizado queda guardado y se retoma donde iba.
+  void _pausar() {
+    _trabajo?.cancel();
+    _trabajo = null;
+    if (widget.analisis == null) App.i.motor.detener();
+    _despierta(false);
+  }
+
+  /// La pantalla no se apaga mientras Stockfish trabaja.
+  void _despierta(bool si) {
+    const MethodChannel('tatancho/nativo').invokeMethod<void>('pantallaDespierta', si).ignore();
+  }
+
+  Future<void> _probar() async {
+    _pausar();
+    await Navigator.push(context, MaterialPageRoute<void>(
+        builder: (_) => PantallaAnalisis(jugadas: _js.sublist(0, _verMejor ? _n - 1 : _n), lado: _lado)));
+    if (mounted) setState(_analizar);
+  }
+
   @override
   void dispose() {
-    _trabajo?.cancel();
+    _pausar();
     _t.dispose();
     super.dispose();
   }
@@ -247,7 +298,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
                   }),
             ),
             const SizedBox(height: 8),
-            _Grafica(_hechas, _js.length, _n, _lado, _ir),
+            _Grafica(_hechas, _m.afinadas, _js.length, _n, _lado, _ir),
           ]),
         ),
         Expanded(
@@ -257,11 +308,15 @@ class _PantallaRevisionState extends State<PantallaRevision> {
                 Txt('Stockfish se detuvo: $_fallo'), const SizedBox(height: 10),
                 Boton('Reintentar', () => setState(_analizar)),
               ]))
-            else if (!_lista) ...[
+            else if (!_completa) ...[
               const SizedBox(height: 8),
-              Txt('Stockfish va en la jugada ${_hechas.length ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}', t: 12, suave: true),
+              Txt(
+                  _lista
+                      ? 'Afinando, 3 segundos por jugada y 10 en momentos críticos: va en la ${_m.afinadas ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}. Ya puedes leer.'
+                      : 'Primera lectura: va en la jugada ${_hechas.length ~/ 2 + 1} de ${(_js.length + 1) ~/ 2}',
+                  t: 12, suave: true),
               const SizedBox(height: 4),
-              Barra(_hechas.length / _js.length),
+              Barra((_lista ? _m.afinadas : _hechas.length) / _js.length),
             ],
             if (_n == 0) _resumen(p) else if (r != null) _explicacion(p, r) else if (_fallo == null)
               const Tarjeta(child: Txt('Stockfish todavía no llega a esta jugada.', suave: true)),
@@ -275,7 +330,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
             IconButton(tooltip: 'Jugada anterior', iconSize: 32, onPressed: _n > 0 ? () => _ir(_n - 1) : null, icon: const Icon(Icons.chevron_left)),
             IconButton(tooltip: 'Jugada siguiente', iconSize: 32, onPressed: _n < _js.length ? () => _ir(_n + 1) : null, icon: const Icon(Icons.chevron_right)),
             const SizedBox(width: 6),
-            Expanded(child: Boton(sig == null ? (_lista ? 'Sin más errores' : 'Buscando errores…')
+            Expanded(child: Boton(sig == null ? (_completa ? 'Sin más errores' : 'Buscando errores…')
                 : widget.partida.lado == null ? 'Siguiente error' : 'Mi siguiente error', sig == null ? null : () => _ir(sig))),
           ]),
         ),
@@ -292,6 +347,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
             Etiqueta(r.clase.nombre, colorDe(r.clase, p)),
           ]),
           // Al ver la mejor jugada solo queda lo suyo, para que los botones no salgan de la pantalla.
+          if (r.critica) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Momento crítico: Stockfish lo pensó 10 segundos.', t: 12, suave: true)),
           for (final s in r.texto.where((s) => !_verMejor || s.startsWith('Mejor era'))) Padding(padding: const EdgeInsets.only(top: 8), child: Txt(s)),
           if (_verMejor) ...[
             const SizedBox(height: 8),
@@ -301,8 +357,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (r.uci != r.mejor)
               Boton(_verMejor ? 'Volver a la partida' : 'Ver ${san(r.antes, r.mejor)}', _alternar, principal: false),
-            Boton('Probar desde aquí', () => Navigator.push(context, MaterialPageRoute<void>(
-                builder: (_) => PantallaAnalisis(jugadas: _js.sublist(0, _verMejor ? _n - 1 : _n), lado: _lado))), principal: false),
+            Boton('Probar desde aquí', _probar, principal: false),
           ]),
         ]),
       );
@@ -356,9 +411,9 @@ class _PantallaRevisionState extends State<PantallaRevision> {
 
 /// Ventaja a lo largo de la partida, vista desde abajo del tablero. Se toca para saltar a una jugada.
 class _Grafica extends StatelessWidget {
-  const _Grafica(this.r, this.total, this.n, this.lado, this.ir);
+  const _Grafica(this.r, this.afinadas, this.total, this.n, this.lado, this.ir);
   final List<Revisada> r;
-  final int total, n;
+  final int afinadas, total, n;
   final Side lado;
   final void Function(int) ir;
   @override
@@ -368,7 +423,7 @@ class _Grafica extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapDown: (d) => ir((d.localPosition.dx / c.maxWidth * total).round().clamp(0, total)),
-            child: CustomPaint(size: Size(c.maxWidth, 48), painter: _Trazo(this, Tema.de(context), r.length)),
+            child: CustomPaint(size: Size(c.maxWidth, 48), painter: _Trazo(this, Tema.de(context), r.length + afinadas)),
           ),
         ),
       );

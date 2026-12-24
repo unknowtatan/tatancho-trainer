@@ -5,7 +5,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/** Lo único nativo de la app: la ruta de Stockfish, abrir un PGN y abrir un enlace. */
+/** Lo único nativo de la app: la ruta de Stockfish, abrir un PGN, abrir un enlace y no apagar la pantalla. */
 class MainActivity : FlutterActivity() {
     private var pendiente: MethodChannel.Result? = null
 
@@ -28,6 +28,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (e: android.content.ActivityNotFoundException) {
                         result.success(false)
+                    }
+                    "pantallaDespierta" -> {
+                        val f = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.arguments == true) window.addFlags(f) else window.clearFlags(f)
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }

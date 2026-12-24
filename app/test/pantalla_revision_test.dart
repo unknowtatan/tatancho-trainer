@@ -40,10 +40,17 @@ void main() {
     final p = Partida.dePgn('[White "yo"]\n[Black "Rival de prueba"]\n[Result "1-0"]\n\n'
         '1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Nxe5 Nxe5 5. d4 Nc6 6. d5 Ne5 7. Qg4 Nexg4 1-0', 'yo');
     final rs = (await t.runAsync(() => revisar(m, p.jugadas, yo: p.lado, base: b, ms: 150).toList()))!;
+    final pasadas = <(int, int)>[];
     await t.pumpWidget(RepaintBoundary(key: clave, child: MaterialApp(
-        debugShowCheckedModeBanner: false, theme: Tema.negro.material, home: PantallaRevision(p, analisis: () => Stream.fromIterable(rs)))));
+        debugShowCheckedModeBanner: false, theme: Tema.negro.material, home: PantallaRevision(p, analisis: (ms, desde) {
+          pasadas.add((ms, desde));
+          return Stream.fromIterable(rs.skip(desde));
+        }))));
     await t.pumpAndSettle();
     expect(find.textContaining('Así fue la partida 1-0'), findsOneWidget);
+    // Una lectura rápida y luego la definitiva.
+    expect(pasadas, [(300, 0), (3000, 0)]);
+    expect(find.textContaining('Afinando'), findsNothing);
     await capturar('r1');
     // «Mi siguiente error» salta el gambito y cae en la dama regalada.
     await t.tap(find.text('Mi siguiente error'));
