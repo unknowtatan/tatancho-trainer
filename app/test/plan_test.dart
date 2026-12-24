@@ -74,10 +74,10 @@ void main() {
       expect(s.any((e) => e.texto.contains(RegExp(r'\b0 '))), isFalse);
     }
     expect(ideas(r, x, dia: 1, curso: 'X')[1].hacer, isNot(ideas(r, x, dia: 2, curso: 'X')[1].hacer));
-    expect(ideas(r, x, dia: 1, porGanar: 1).firstWhere((e) => e.hacer == Hacer.ventaja).texto, contains('1 partida en que'));
+    expect(ideas(r, x, dia: 1, porGanar: 1).firstWhere((e) => e.hacer == Hacer.ventaja).texto, contains('una partida en que'));
     // En cada inicio se dice distinto, y siempre con el número correcto.
     final frases = {for (var v = 0; v < 6; v++) ideas(r, x, dia: 1, vez: v, porGanar: 4).firstWhere((e) => e.hacer == Hacer.ventaja).texto};
-    expect(frases.length, 3);
+    expect(frases.length, 5);
     expect(frases.every((f) => f.contains('4')), isTrue);
     final lleno = Plan(x.metas, x.metas, personal: false);
     expect(ideas(r, lleno, dia: 3), isNotEmpty);
@@ -144,10 +144,10 @@ void main() {
     }
     expect(find.text('1 de $sesionesSemana'), findsOneWidget);
     expect(find.textContaining(RegExp('^Buen[oa]s ')), findsOneWidget);
-    final antes = t.widget<Txt>(find.byType(Txt).at(1)).s;
+    final antes = t.widget<Txt>(find.byType(Txt).at(2)).s;
     await t.tap(find.text('Otra idea'));
     await t.pump();
-    expect(t.widget<Txt>(find.byType(Txt).at(1)).s, isNot(antes));
+    expect(t.widget<Txt>(find.byType(Txt).at(2)).s, isNot(antes));
     await t.tap(find.text('Ver toda la semana'));
     await t.pump();
     expect(find.text('1 de 4'), findsOneWidget);

@@ -30,7 +30,7 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
 - **¿Qué pensaste?:** antes de ver el análisis señalas dónde cambió la partida y qué te pasó; luego lo comparas con
   Stockfish. Se apaga en Ajustes.
 - **Plan de la semana:** 14 sesiones cortas repartidas según la fase donde más pierdes. Avanza solo al entrenar.
-- **Saludo del día:** propone qué hacer según tus datos (errores que vuelven, ventajas por ganar, el plan) y ofrece otra idea.
+- **Saludo del día:** una frase al azar en cada uso (fechas especiales, humor, tus cursos y tus datos) y qué hacer hoy, con otra idea a la mano.
 - **Ganar lo ganado:** las posiciones en que estuviste claramente mejor y no ganaste vuelven para jugarlas contra
   Stockfish. Empieza en 1600 y sube 200 cada vez que lo logras.
 - **Copia de seguridad:** guarda todo tu progreso en un archivo y lo recupera en otro teléfono, desde Ajustes.

@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../base.dart' show hoy;
+import '../errores.dart';
 import '../ejercicios.dart' show Grupo;
 import '../plan.dart';
+import '../pullas.dart';
 import '../saludo.dart';
 import '../tema.dart';
 import '../ventajas.dart';
@@ -53,6 +57,9 @@ Future<void> _hacer(BuildContext c, Hacer h) async {
 Future<bool> _conNivel() async => (await App.i.base.db.query('exercise_level', limit: 1)).isNotEmpty;
 
 /// La semana de un vistazo y lo que sigue.
+/// Se sortea al abrir la app y cada vez que se vuelve a ella; dentro de un mismo uso no cambia.
+int _azar = math.Random().nextInt(1 << 20);
+
 class TarjetaPlan extends StatefulWidget {
   const TarjetaPlan({super.key});
   @override
@@ -63,19 +70,25 @@ class _TarjetaPlanState extends State<TarjetaPlan> {
   Plan? _x;
   bool _abierto = false;
   List<Idea> _ideas = const [];
-  String _yo = '';
+  String _yo = '', _frase = '';
+  late final AppLifecycleListener _vuelta;
   int _i = 0;
 
   @override
   void initState() {
     super.initState();
     App.i.cambios.addListener(_leer);
+    _vuelta = AppLifecycleListener(onRestart: () {
+      _azar = math.Random().nextInt(1 << 20);
+      _leer();
+    });
     _leer();
   }
 
   @override
   void dispose() {
     App.i.cambios.removeListener(_leer);
+    _vuelta.dispose();
     super.dispose();
   }
 
@@ -83,14 +96,18 @@ class _TarjetaPlanState extends State<TarjetaPlan> {
     final b = App.i.base, x = await b.plan(), r = await b.resumen();
     await b.rescatarVentajas();
     final v = await b.ventajas(), yo = await b.meta('lichess_user') ?? '';
-    final s = ideas(r, x, porGanar: v.length, curso: r.cursos.where((c) => c.slug == r.curso).firstOrNull?.nombre,
-        conNivel: await _conNivel(), dia: hoy, vez: inicioDeApp);
+    final elegido = r.cursos.where((c) => c.slug == r.curso).firstOrNull, curso = elegido?.nombre;
+    // Para las frases: el curso de hoy o, si no eligió, uno de los suyos.
+    final linea = elegido ?? (r.cursos.isEmpty ? null : r.cursos[_azar ~/ 8 % r.cursos.length]);
+    final (frase, hacer) = apertura(DateTime.now(), _azar, pullas(await b.diagnostico(), x, curso: linea, porGanar: v.length), curso: linea?.nombre);
+    final s = ideas(r, x, porGanar: v.length, curso: curso, conNivel: await _conNivel(), dia: hoy, vez: _azar, antes: hacer);
     if (!mounted) return;
     setState(() {
       _x = x;
       if (s.firstOrNull?.texto != _ideas.firstOrNull?.texto) _i = 0; // cambió lo que conviene: se vuelve a proponer eso
       _ideas = s;
       _yo = yo;
+      _frase = frase;
     });
   }
 
@@ -103,6 +120,8 @@ class _TarjetaPlanState extends State<TarjetaPlan> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Txt('${saludo(DateTime.now())}${_yo.isEmpty ? '' : ', $_yo'}', t: 20, fuerte: true),
         const SizedBox(height: 4),
+        Txt(_frase, suave: true),
+        const SizedBox(height: 12),
         Txt(idea.texto),
         const SizedBox(height: 12),
         Boton(idea.boton, () => _hacer(context, idea.hacer)),
