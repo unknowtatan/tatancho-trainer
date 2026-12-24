@@ -45,3 +45,7 @@ class App {
     if (sonar) SystemSound.play(SystemSoundType.click);
   }
 }
+
+/// La pantalla no se apaga mientras Stockfish trabaja en algo largo.
+void pantallaDespierta(bool si) =>
+    const MethodChannel('tatancho/nativo').invokeMethod<void>('pantallaDespierta', si).ignore();

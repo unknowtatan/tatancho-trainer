@@ -65,11 +65,11 @@ void main() {
   });
 
   test('la pasada profunda retoma donde iba y da más tiempo a lo crítico', () async {
-    final js = Partida.dePgn('1. e4 e5 2. Nf3 Nc6 3. a3 a6 4. Nxe5 Nxe5', '').jugadas;
+    final js = Partida.dePgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Nxe5 Nxe5', '').jugadas;
     final reloj = Stopwatch()..start();
     final r = await revisar(m, js, yo: Side.white, ms: 1000, msCritico: 4000, desde: 4).toList();
     expect(r.map((x) => x.indice), [4, 5, 6, 7]);
-    expect(r[0].critica, isFalse); // a3 es tranquila
+    expect(r[0].critica, isFalse); // Ab5 es tranquila
     expect(r[2].critica, isTrue); // regala el caballo
     expect(r[2].clase.mala, isTrue);
     final criticas = r.where((x) => x.critica).length;
@@ -88,10 +88,11 @@ void main() {
 
   test('detener suelta el motor de inmediato', () async {
     final reloj = Stopwatch()..start();
-    final f = m.analizar(Chess.initial.fen, ms: 20000);
+    final f = expectLater(m.analizar(Chess.initial.fen, ms: 20000), throwsA(isA<BusquedaCortada>()));
     await Future<void>.delayed(const Duration(seconds: 1));
     m.detener();
-    expect(await f, isNotEmpty);
+    await f;
+    expect(await m.analizar(Chess.initial.fen, ms: 100), isNotEmpty); // y sigue sirviendo
     expect(reloj.elapsedMilliseconds, lessThan(4000));
   });
 

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as ruta;
 import 'package:sqflite/sqflite.dart';
 
 import 'ajedrez.dart';
+import 'libro.dart' show prepararLibros;
 
 /// Día local como entero (días desde 1970): la racha y el repaso cambian a medianoche de aquí.
 int diaDe(DateTime t) => DateTime.utc(t.year, t.month, t.day).millisecondsSinceEpoch ~/ 86400000;
@@ -58,7 +59,7 @@ class Base {
       await File('$destino.nueva').rename(destino); // si se corta a mitad, no queda una base rota
     }
     Future<Base> abrirEn(String a) async =>
-        Base(await openDatabase(a, onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON')));
+        Base(await openDatabase(a, onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'), onOpen: prepararLibros));
     var b = await abrirEn(destino);
     if (await b.db.getVersion() < esquema) {
       // Tablas distintas: se llena una base nueva con lo tuyo y solo al final reemplaza a la vieja.
@@ -111,7 +112,7 @@ class Base {
             await t.update('lessons', {'active': 0}, where: 'id=?', whereArgs: [f['id']]);
           }
         }
-        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings']) {
+        for (final x in ['srs_progress', 'stats', 'rivals', 'rival_accounts', 'rival_moves', 'rival_openings', 'engine_memory', 'books']) {
           await traer(x);
         }
         await traer('meta', "key NOT IN ('content_version','engine','nodes','last_game_utc')");

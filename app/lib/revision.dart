@@ -6,6 +6,7 @@ import 'ajedrez.dart';
 import 'base.dart';
 import 'estilo.dart';
 import 'lichess.dart';
+import 'libro.dart';
 import 'motor.dart';
 
 /// Una partida lista para revisar. [lado] es el tuyo; null si la jugaron otras personas.
@@ -77,8 +78,9 @@ enum Clase {
 /// Una jugada ya explicada. Los centipeones de [cp] se miden desde las blancas.
 class Revisada {
   const Revisada(this.indice, this.antes, this.uci, this.clase, this.cp, this.cede, this.mejor, this.lineaMejor,
-      this.replica, this.texto, {this.critica = false});
+      this.replica, this.texto, {this.critica = false, this.enLibro = false});
   final bool critica; // recibió la búsqueda larga
+  final bool enLibro;
   final int indice, cp;
   final Position antes;
   final String uci, mejor;
@@ -232,15 +234,26 @@ int? _entrega(Position p, List<Linea> ls, String u, List<String> linea) {
 /// y del tablero; si algo no se puede demostrar en la línea del motor, no se afirma.
 ///
 /// Con [msCritico] cada jugada cuesta [ms] y los momentos críticos se comparan otra vez con ese tiempo:
-/// sospecha de error, mate que se escapa, sacrificio, gambito propio o una sola jugada buena.
+/// sospecha de error, mate que se escapa, sacrificio o una sola jugada buena. Tu gambito no: ya se conoce.
 /// [desde] retoma una pasada interrumpida.
 Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? base, int ms = 300, int? msCritico, int desde = 0}) async* {
-  Future<List<Linea>> pensar(Position p) async => p.isGameOver ? const [] : motor.analizar(p.fen, multipv: 2, ms: ms);
+  /// Lo ya pensado con igual o más tiempo no se vuelve a calcular: así sirven el libro y las partidas anteriores.
+  Future<Pensado> pensar(Position p) async {
+    if (p.isGameOver) return const Pensado([], 0);
+    final ya = await base?.pensado(epdDe(p));
+    if (ya != null && ya.ms >= ms) return ya;
+    final ls = await motor.analizar(p.fen, multipv: 2, ms: ms);
+    if (msCritico != null) await base?.recordar(epdDe(p), ls, ms);
+    return Pensado(ls, ms);
+  }
+
   var p = jugarTodas(jugadas.take(desde));
-  var ls = await pensar(p);
+  var x = await pensar(p);
   for (final (i, u) in jugadas.indexed.skip(desde)) {
     final d = jugar(p, u), mueve = p.turn;
-    final siguientes = await pensar(d);
+    final y = await pensar(d), siguientes = y.lineas;
+    var ls = x.lineas;
+    final enLibro = x.ms >= msLibro;
     var mejor = ls.first;
     var cp = siguientes.isEmpty ? (d.isCheckmate ? 10000 : 0) : -siguientes.first.cp;
     var linea = [u, if (siguientes.isNotEmpty) ...siguientes.first.pv.split(' ')];
@@ -250,13 +263,25 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     final dudosa = cede >= 4 || (mejor.cp > 9000 && cp < 9000);
     final unica = ls.length > 1 && !recaptura && victoria(ls[0].cp) - victoria(ls[1].cp) >= 12 && victoria(ls[1].cp) < 75;
     final critica = msCritico != null && !d.isGameOver && ls.length > 1 &&
-        (dudosa || unica || gambito != null || Rasgos.de(p, u).sacrificio >= 2);
-    if (critica || (msCritico == null && dudosa && !d.isGameOver)) {
+        gambito == null && (dudosa || unica || Rasgos.de(p, u).sacrificio >= 2);
+    if (x.ms >= (msCritico ?? ms * 3) && x.de(u) != null) {
+      // Ya se compararon con tiempo de sobra: del libro o de otra partida.
+      final l = x.de(u)!;
+      mejor = ls.first;
+      cp = l.cp;
+      linea = l.pv.split(' ');
+      cede = u == mejor.uci ? 0.0 : perdida(ls, l);
+    } else if (critica || (msCritico == null && gambito == null && dudosa && !d.isGameOver)) {
       // Una segunda mirada más larga que compara las candidatas en la misma posición.
       final a = critica
           ? await motor.analizar(p.fen, ms: msCritico, solo: {u, ls[0].uci, ls[1].uci}.toList())
           : await motor.analizarCon(p.fen, u, ms: ms * 3);
-      if (critica) ls = a;
+      if (critica) {
+        ls = a;
+        // En una posición del libro se agrega tu jugada; en las demás queda la comparación.
+        final l = a.firstWhere((x) => x.uci == u);
+        await base?.recordar(epdDe(p), x.ms > msCritico && x.de(u) == null ? ([...x.lineas, l]..sort((a, b) => b.cp.compareTo(a.cp))) : a, math.max(x.ms, msCritico));
+      }
       final l = a.firstWhere((x) => x.uci == u);
       mejor = a.first;
       cp = l.cp;
@@ -311,8 +336,8 @@ Stream<Revisada> revisar(Motor motor, List<String> jugadas, {Side? yo, Base? bas
     }
     final blancas = mueve == Side.white ? cp : -cp;
     texto.add(d.isCheckmate ? 'Fin de la partida.' : d.isGameOver ? 'La partida termina en tablas.' : situacion(blancas, yo));
-    yield Revisada(i, p, u, clase, blancas, cede, mejor.uci, lineaMejor, replica, texto, critica: critica);
+    yield Revisada(i, p, u, clase, blancas, cede, mejor.uci, lineaMejor, replica, texto, critica: critica, enLibro: enLibro);
     p = d;
-    ls = siguientes;
+    x = y;
   }
 }

@@ -92,12 +92,14 @@ class Motor {
           {int multipv = 3, int ms = 700, List<String> solo = const []}) =>
       _enFila(() async {
         await _asegurar();
+        _cortada = false;
         final salida = await _hasta([
           'setoption name UCI_LimitStrength value false',
           'setoption name MultiPV value ${solo.isEmpty ? multipv : solo.length}',
           'position fen $fen',
           'go movetime $ms${solo.isEmpty ? '' : ' searchmoves ${solo.join(' ')}'}',
-        ], (l) => l.startsWith('bestmove'));
+        ], (l) => l.startsWith('bestmove'), limite: Duration(milliseconds: ms + 40000));
+        if (_cortada) throw const BusquedaCortada();
         final porRango = <int, Linea>{};
         for (final l in salida) {
           if (!l.startsWith('info ') || l.contains('bound ')) continue;
@@ -133,9 +135,13 @@ class Motor {
         return s.last.split(' ')[1];
       });
 
-  /// Corta la búsqueda en curso: Stockfish responde de inmediato con lo que lleve.
+  bool _cortada = false;
+
+  /// Corta la búsqueda en curso, que termina con [BusquedaCortada]: un cálculo a medias no se usa ni se guarda.
   void detener() {
-    if (_oyente != null) _enviar('stop');
+    if (_oyente == null) return;
+    _cortada = true;
+    _enviar('stop');
   }
 
   void cerrar() {
@@ -144,4 +150,10 @@ class Motor {
     _lectura?.cancel();
     p?.kill();
   }
+}
+
+class BusquedaCortada implements Exception {
+  const BusquedaCortada();
+  @override
+  String toString() => 'La búsqueda se detuvo.';
 }

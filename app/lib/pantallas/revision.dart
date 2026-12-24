@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ajedrez.dart';
@@ -194,9 +193,9 @@ class _PantallaRevisionState extends State<PantallaRevision> {
   /// Primero una pasada rápida, para leer de una vez; después cada jugada se afina con 3 segundos y los momentos
   /// críticos con 10.
   void _analizar() {
-    _trabajo?.cancel();
+    _trabajo?.cancel().ignore();
     _fallo = null;
-    _despierta(!_completa);
+    pantallaDespierta(!_completa);
     if (_completa) return;
     final afinar = _lista, desde = afinar ? _m.afinadas : _hechas.length;
     final ms = afinar ? msProfundo : msRapido;
@@ -210,7 +209,7 @@ class _PantallaRevisionState extends State<PantallaRevision> {
         if (_verMejor && r.indice == _n - 1 && r.uci == r.mejor) _alternar();
       }),
       onError: (Object e) {
-        _despierta(false);
+        pantallaDespierta(false);
         setState(() => _fallo = '$e');
       },
       onDone: () => setState(_analizar),
@@ -220,15 +219,10 @@ class _PantallaRevisionState extends State<PantallaRevision> {
 
   /// Suelta el motor ya mismo; lo analizado queda guardado y se retoma donde iba.
   void _pausar() {
-    _trabajo?.cancel();
+    _trabajo?.cancel().ignore();
     _trabajo = null;
     if (widget.analisis == null) App.i.motor.detener();
-    _despierta(false);
-  }
-
-  /// La pantalla no se apaga mientras Stockfish trabaja.
-  void _despierta(bool si) {
-    const MethodChannel('tatancho/nativo').invokeMethod<void>('pantallaDespierta', si).ignore();
+    pantallaDespierta(false);
   }
 
   Future<void> _probar() async {
@@ -347,7 +341,8 @@ class _PantallaRevisionState extends State<PantallaRevision> {
             Etiqueta(r.clase.nombre, colorDe(r.clase, p)),
           ]),
           // Al ver la mejor jugada solo queda lo suyo, para que los botones no salgan de la pantalla.
-          if (r.critica) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Momento crítico: Stockfish lo pensó 10 segundos.', t: 12, suave: true)),
+          if (r.enLibro) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Esta posición está en tu libro, pensada a 30 segundos.', t: 12, suave: true))
+          else if (r.critica) const Padding(padding: EdgeInsets.only(top: 4), child: Txt('Momento crítico: Stockfish lo pensó 10 segundos.', t: 12, suave: true)),
           for (final s in r.texto.where((s) => !_verMejor || s.startsWith('Mejor era'))) Padding(padding: const EdgeInsets.only(top: 8), child: Txt(s)),
           if (_verMejor) ...[
             const SizedBox(height: 8),

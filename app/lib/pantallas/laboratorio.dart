@@ -5,6 +5,7 @@ import '../motor.dart';
 import '../tema.dart';
 import 'analisis.dart';
 import 'inicio.dart' show conAvance;
+import 'libro.dart';
 import 'revision.dart';
 
 /// Trae las partidas nuevas y cuenta qué cambió.
@@ -32,6 +33,9 @@ class Laboratorio extends StatelessWidget {
       _t(p, Icons.manage_search, p.ambar, 'Analizar una partida',
           'Te explica jugada tras jugada qué pasó, dónde se perdió la ventaja y qué era mejor.',
           () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ElegirPartida()))),
+      _t(p, Icons.menu_book, p.primario, 'Mis libros de aperturas',
+          'Elige una posición y Stockfish la estudia a 30 segundos por jugada. Queda guardado para siempre.',
+          () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaLibros()))),
       _t(p, Icons.edit_road, p.acento, 'Crear una línea nueva',
           'Mueve las piezas, Stockfish te sugiere la opción sana con más ataque y la guardas como lección.',
           () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PantallaAnalisis()))),
