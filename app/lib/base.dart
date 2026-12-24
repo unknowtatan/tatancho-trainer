@@ -48,9 +48,8 @@ class Base {
 
   /// Abre la base del usuario. La primera vez copia la que viene en el APK; si el APK trae contenido
   /// más nuevo, lo mezcla sin tocar el progreso, las líneas propias ni los rivales.
-  static Future<Base> abrir() async {
-    final dir = await getDatabasesPath();
-    final destino = ruta.join(dir, 'tatancho.db');
+  static Future<Base> abrir(String destino) async {
+    final dir = ruta.dirname(destino);
     final version = (await rootBundle.loadString('assets/version.txt')).trim();
     final datos = await rootBundle.load('assets/tatancho.db');
     Future<void> volcar(String a) => File(a).writeAsBytes(
@@ -242,6 +241,11 @@ class Base {
   static String _bando(String id) => "COALESCE((SELECT value FROM meta WHERE key='bando:'||$id),"
       "CASE WHEN $id IN (${ramas.map((r) => "'${r.slug}'").join(',')}) THEN 'w' ELSE 'ambos' END)";
 
+  /// Lección de un ídolo guardada bajo un curso: comparte las primeras jugadas, pero no sigue tu línea.
+  /// Dentro del curso no se pregunta; queda en la Escuela de Ídolos.
+  static final fueraDeCurso = "(l.kind='idolo' AND (l.opening_id IN (${ramas.map((r) => "'${r.slug}'").join(',')}) "
+      'OR l.opening_id IN (SELECT id FROM courses)))';
+
   static const _deErrores = 'l.id IN (SELECT lesson_id FROM mistakes)';
 
   /// 'w', 'b' o 'ambos'.
@@ -249,7 +253,7 @@ class Base {
       await meta('bando:$apertura') ?? (ramas.any((r) => r.slug == apertura) ? 'w' : 'ambos');
   Future<void> ponerBando(String apertura, String b) => ponerMeta('bando:$apertura', b);
 
-  static const _sel = 'SELECT l.*, p.epd, o.name AS opening_name, s.box '
+  static final _sel = "SELECT l.*, p.epd, CASE WHEN $fueraDeCurso THEN 'Escuela de Ídolos' ELSE o.name END AS opening_name, s.box "
       'FROM lessons l JOIN positions p ON p.id=l.position_id '
       'LEFT JOIN openings o ON o.id=l.opening_id LEFT JOIN srs_progress s ON s.lesson_id=l.id ';
 
@@ -268,7 +272,7 @@ class Base {
     }
 
     if (modo != null) y('l.mode=?', modo);
-    if (apertura != null) y('l.opening_id=?', apertura);
+    if (apertura != null) y('NOT $fueraDeCurso AND l.opening_id=?', apertura);
     if (lado != null) y('p.side=?', lado);
     if (unidad != null) {
       y('p.ply>=?', unidades[unidad].$2);
@@ -375,7 +379,7 @@ class Base {
       'SUM($delBando AND s.box IS NOT NULL) vistas, COALESCE(SUM(CASE WHEN $delBando THEN s.box END),0) cajas, '
       'COALESCE(SUM($delBando AND s.box>=4),0) dominadas, COUNT(DISTINCT p.side) bandos '
       'FROM lessons l JOIN openings o ON o.id=l.opening_id JOIN positions p ON p.id=l.position_id LEFT JOIN srs_progress s ON s.lesson_id=l.id '
-      'WHERE l.active=1 GROUP BY o.id ORDER BY o.is_core DESC, total DESC');
+      'WHERE l.active=1 AND NOT $fueraDeCurso GROUP BY o.id ORDER BY o.is_core DESC, total DESC');
 
   Future<List<Map<String, Object?>>> lineasMotor(String epd) => db.rawQuery(
       'SELECT e.* FROM engine_lines e JOIN positions p ON p.id=e.position_id WHERE p.epd=? ORDER BY e.cp DESC',
@@ -396,7 +400,7 @@ class Base {
           await db.rawQuery(
               'SELECT COUNT(*) t, COUNT(s.lesson_id) v, COALESCE(SUM(s.box>=4),0) d FROM lessons l '
               'JOIN positions p ON p.id=l.position_id LEFT JOIN srs_progress s ON s.lesson_id=l.id '
-              'WHERE l.active=1 AND $delBando AND l.opening_id=? AND p.ply BETWEEN ? AND ?',
+              'WHERE l.active=1 AND $delBando AND NOT $fueraDeCurso AND l.opening_id=? AND p.ply BETWEEN ? AND ?',
               [apertura, desde, hasta]).then((r) => (r.first['t'] as int, r.first['v'] as int, r.first['d'] as int))
       ];
 

@@ -144,7 +144,9 @@ class _AjustesState extends State<Ajustes> {
           const Txt('A quién entreno', t: 18, fuerte: true), const SizedBox(height: 6),
           FutureBuilder(future: a.base.meta('lichess_user'), builder: (_, s) => Txt('${s.data ?? ''} en Lichess')),
           const SizedBox(height: 4),
-          const Txt('Para entrenar a otra persona, instala la app en su celular: al abrirla le pedirá su usuario.', t: 14, suave: true),
+          const Txt('Tu progreso queda guardado aunque cambies de jugador.', t: 14, suave: true),
+          const SizedBox(height: 12),
+          Boton('Cambiar de jugador', App.cerrarSesion, principal: false, icono: Icons.switch_account_outlined),
         ]),
       ),
       Tarjeta(
@@ -156,6 +158,12 @@ class _AjustesState extends State<Ajustes> {
             Boton('Guardar copia', _guardarCopia, principal: false, icono: Icons.save_alt),
             Boton('Recuperar', _recuperar, principal: false, icono: Icons.restore),
           ]),
+        ]),
+      ),
+      Tarjeta(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Txt('Juego limpio', t: 18, fuerte: true), const SizedBox(height: 6),
+          const Txt('Estudia antes o después de jugar, nunca durante una partida: consultar un motor o un libro mientras juegas va contra las reglas de Lichess.', t: 14, suave: true),
         ]),
       ),
       Tarjeta(

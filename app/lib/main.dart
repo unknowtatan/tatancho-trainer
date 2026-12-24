@@ -12,6 +12,7 @@ import 'app.dart';
 import 'base.dart';
 import 'pantallas/bienvenida.dart';
 import 'pantallas/inicio.dart';
+import 'pantallas/jugadores.dart';
 import 'pantallas/laboratorio.dart';
 import 'pantallas/rivales.dart';
 import 'tema.dart';
@@ -57,7 +58,7 @@ class Raiz extends StatelessWidget {
       );
 }
 
-/// La bienvenida la primera vez; después, directo a entrenar.
+/// Quién entrena, si se cerró la sesión; la bienvenida la primera vez; después, directo a entrenar.
 class Entrada extends StatefulWidget {
   const Entrada({super.key});
   @override
@@ -66,10 +67,13 @@ class Entrada extends StatefulWidget {
 
 class _EntradaState extends State<Entrada> {
   @override
-  Widget build(BuildContext context) => App.i.presentado
+  Widget build(BuildContext context) => App.jugadores?.cerrada ?? false
+      ? const PantallaJugadores()
+      : App.i.presentado
       ? const Marco()
       : Bienvenida(() {
           App.i.presentado = true;
+          App.anotarJugador().ignore();
           if (mounted) setState(() {});
         });
 }

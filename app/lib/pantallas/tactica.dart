@@ -8,8 +8,9 @@ import '../ejercicios.dart';
 import '../plan.dart';
 import '../tablero.dart';
 import '../tema.dart';
+import 'calculo.dart';
 
-/// Empieza una tanda de ejercicios del grupo o motivo dado.
+/// Empieza una tanda de ejercicios del grupo o motivo dado. Sin ninguno sale una mezcla y no se dice de qué trata.
 Future<void> abrirTanda(BuildContext c, {Grupo? grupo, Motivo? motivo}) async {
   final nav = Navigator.of(c), col = await App.i.coleccion();
   final es = await App.i.base.tanda(col, grupo: grupo, tema: motivo);
@@ -19,7 +20,8 @@ Future<void> abrirTanda(BuildContext c, {Grupo? grupo, Motivo? motivo}) async {
   }
   var i = 0;
   await nav.push(MaterialPageRoute<void>(builder: (_) => PantallaEjercicio(
-      titulo: motivo?.nombre ?? grupo?.nombre ?? 'Ejercicios', total: es.length,
+      titulo: motivo?.nombre ?? grupo?.nombre ?? 'Mezcla', total: es.length,
+      area: (motivo?.grupo ?? grupo) == Grupo.finales ? Area.finales : Area.tactica,
       siguiente: () async => i < es.length ? es[i++] : null,
       responder: (e, bien) => App.i.base.anotarEjercicio(e, acierto: bien))));
   App.i.refrescar();
@@ -104,6 +106,18 @@ class _PantallaTacticaState extends State<PantallaTactica> {
                 Boton('Entrenar ${g.nombre.toLowerCase()}', () => _ir(abrirTanda(context, grupo: g))),
               ]),
             ),
+        if (n.isNotEmpty)
+          Tarjeta(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Txt('Como en una partida', t: 20, fuerte: true),
+              const SizedBox(height: 4),
+              const Txt('Nadie te avisa qué hay en la posición. Mezcla todos los temas, o calcula la línea entera sin tocar las piezas.', suave: true),
+              const SizedBox(height: 12),
+              Boton('Mezcla sin pistas del tema', () => _ir(abrirTanda(context))),
+              const SizedBox(height: 8),
+              Boton('Calcula sin mover', () => _ir(abrirCalculo(context)), principal: false),
+            ]),
+          ),
         if (_repaso > 0)
           Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -136,12 +150,13 @@ enum _Fase { mostrando, jugando, resuelto, fin }
 
 /// Resuelve ejercicios uno tras otro. [responder] anota cada resultado y devuelve el nivel nuevo, si cambia.
 class PantallaEjercicio extends StatefulWidget {
-  const PantallaEjercicio({super.key, required this.titulo, required this.total, required this.siguiente, required this.responder, this.examen});
+  const PantallaEjercicio({super.key, required this.titulo, required this.total, required this.siguiente, required this.responder, this.examen, this.area = Area.tactica});
   final String titulo;
   final int total;
   final Future<Ejercicio?> Function() siguiente;
   final Future<int?> Function(Ejercicio, bool) responder;
   final Examen? examen;
+  final Area area; // a qué cuenta en el plan de la semana
   @override
   State<PantallaEjercicio> createState() => _PantallaEjercicioState();
 }
@@ -184,7 +199,7 @@ class _PantallaEjercicioState extends State<PantallaEjercicio> {
     if (e == null) {
       if (_hechos > 0) {
         await App.i.base.cerrarSesion();
-        await App.i.base.anotarActividad(widget.examen == null && _e!.tema.grupo == Grupo.finales ? Area.finales : Area.tactica);
+        await App.i.base.anotarActividad(widget.area);
       }
       if (mounted) setState(() => _fase = _Fase.fin);
       return;

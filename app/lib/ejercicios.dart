@@ -88,9 +88,12 @@ class Coleccion {
       ];
 
   /// Uno del tema cerca de [nivel] que no se haya visto; abre el margen hasta encontrarlo.
-  Future<Ejercicio?> cerca(Motivo t, int nivel, Set<String> vistos, math.Random azar) async {
+  /// [propias] pide un número exacto de jugadas de quien resuelve.
+  Future<Ejercicio?> cerca(Motivo t, int nivel, Set<String> vistos, math.Random azar, {int? propias}) async {
     for (final margen in [75, 150, 300, 600, 3000]) {
-      final fs = (await db.query('exercises', where: 'theme=? AND rating BETWEEN ? AND ?', whereArgs: [t.name, nivel - margen, nivel + margen]))
+      final fs = (await db.query('exercises', 
+              where: 'theme=? AND rating BETWEEN ? AND ?${propias == null ? '' : " AND length(moves)-length(replace(moves,' ',''))=?"}',
+              whereArgs: [t.name, nivel - margen, nivel + margen, if (propias != null) 2 * propias - 1]))
           .where((f) => !vistos.contains(f['id'])).toList();
       if (fs.isNotEmpty) return Ejercicio.fila(fs[azar.nextInt(fs.length)]);
     }

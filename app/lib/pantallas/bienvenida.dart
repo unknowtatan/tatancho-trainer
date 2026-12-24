@@ -37,6 +37,8 @@ class _BienvenidaState extends State<Bienvenida> {
       return aviso(context, e.mensaje);
     }
     FocusScope.of(context).unfocus();
+    // Ya tiene su progreso en este celular: se abre ese en vez de empezar otro.
+    if (App.jugadores?.archivoDe(u) case final String ya) return App.abrirJugador(ya);
     // La persona de este paquete ya trae su historia adentro: no necesita internet.
     if (await b.esDelPaquete(u)) {
       await b.empezarCon(u);
@@ -107,6 +109,8 @@ class _BienvenidaState extends State<Bienvenida> {
             ),
             const SizedBox(height: 14),
             SizedBox(width: double.infinity, child: Boton('Empezar', _entrar)),
+            if (App.jugadores?.guardados.isNotEmpty ?? false)
+              TextButton(onPressed: App.cerrarSesion, child: Txt('Abrir un jugador guardado', color: p.primario)),
             const SizedBox(height: 14),
             const Txt('No pide contraseña. Lo que baja se queda en este celular.', t: 13, suave: true, centro: true),
           ]),

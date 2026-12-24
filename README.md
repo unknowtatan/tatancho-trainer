@@ -33,6 +33,10 @@ Lleva Stockfish 19 adentro y funciona sin internet y sin servicios de Google.
 - **Saludo del día:** una frase al azar en cada uso (fechas especiales, humor, tus cursos y tus datos) y qué hacer hoy, con otra idea a la mano.
 - **Ganar lo ganado:** las posiciones en que estuviste claramente mejor y no ganaste vuelven para jugarlas contra
   Stockfish. Empieza en 1600 y sube 200 cada vez que lo logras.
+- **Como en una partida:** ejercicios mezclados sin decir el tema, y «Calcula sin mover», en que la línea entera se
+  resuelve con las piezas quietas. Empieza en 2 jugadas propias y sube a 4 según aciertes.
+- **Varios jugadores:** cada persona tiene su propia base en el celular. En Ajustes, «Cambiar de jugador» cierra la
+  sesión y permite abrir uno guardado o empezar con uno nuevo.
 - **Copia de seguridad:** guarda todo tu progreso en un archivo y lo recupera en otro teléfono, desde Ajustes.
 - **Tu bando:** cada apertura se estudia con blancas, negras o ambos. Los cuatro cursos nacen con blancas.
 - **Tres modos:** mejorar tus líneas, escuela de ídolos (Tal, Marshall, Morphy) y refutación.

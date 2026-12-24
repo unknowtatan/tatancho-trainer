@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:path/path.dart' as ruta;
+import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 
 import 'base.dart';
 import 'ejercicios.dart';
 import 'evolucion.dart';
+import 'jugadores.dart';
 import 'lichess.dart';
 import 'motor.dart';
 import 'respaldo.dart';
@@ -15,6 +18,7 @@ import 'respaldo.dart';
 class App {
   App._(this.base, this.motor) : evolucion = Evolucion(base, motor);
   static late App i;
+  static Jugadores? jugadores; // null solo en las pruebas de pantallas sueltas
 
   final Base base;
   final Motor motor;
@@ -42,9 +46,11 @@ class App {
   static void paraPruebas(Base b, Motor m) => i = App._(b, m)..vibrar = false..sonar = false;
 
   static Future<void> iniciar() async {
-    final b = await Base.abrir();
+    final j = jugadores ??= await Jugadores.leer(await getDatabasesPath());
+    final b = await Base.abrir(j.rutaDe(j.activo));
     i = App._(b, await Motor.obtener());
     i.presentado = await b.hayPersona();
+    if (i.presentado) await anotarJugador();
     i.propio = await b.meta('ajeno') != '1';
     i.tema.value = await b.meta('tema') ?? 'sistema';
     i.preguntar = await b.meta('preguntar') != '0';
@@ -55,6 +61,44 @@ class App {
   }
 
   static void Function() alReiniciar = () {};
+
+  /// Guarda en la lista a quien acaba de presentarse.
+  static Future<void> anotarJugador() async => jugadores?.anotar(await i.base.meta('lichess_user') ?? 'Jugador');
+
+  static Future<void> _cambio = Future.value();
+
+  /// Pasa a [archivo]. Si no abre, se queda con quien estaba. Los cambios van de a uno.
+  static Future<void> abrirJugador(String archivo) => _cambio = _cambio.onError((_, _) {}).then((_) async {
+        final j = jugadores!, vieja = i, antes = j.activo;
+        if (archivo == antes) {
+          await j.abrir(archivo);
+          return alReiniciar();
+        }
+        final estrenando = !vieja.presentado;
+        vieja.motor.detener();
+        await j.abrir(archivo);
+        try {
+          await iniciar();
+        } catch (_) {
+          await j.abrir(antes);
+          rethrow;
+        }
+        alReiniciar();
+        // Las pantallas de antes sueltan su base antes de cerrarla.
+        await WidgetsBinding.instance.endOfFrame.timeout(const Duration(seconds: 1), onTimeout: () {});
+        await vieja.base.db.close();
+        // Quien no terminó de presentarse no deja nada.
+        if (estrenando) await j.borrar(antes);
+      });
+
+  static Future<void> jugadorNuevo() async => abrirJugador(await jugadores!.libre());
+
+  /// Vuelve a preguntar quién entrena. El progreso queda guardado.
+  static Future<void> cerrarSesion() async {
+    i.motor.detener();
+    await jugadores!.cerrar();
+    alReiniciar();
+  }
 
   /// Deja [archivo], ya revisado, como base de la app y vuelve a empezar con él. Si no abre, regresa la de antes.
   Future<void> restaurarDe(String archivo) async {

@@ -110,4 +110,20 @@ void main() {
     m.cerrar();
     await b.db.close();
   });
+
+  test('entrenar un curso nunca pregunta qué jugó un ídolo', () async {
+    final b = await baseDePrueba();
+    for (final r in ramas) {
+      final ls = await b.sesion(apertura: r.slug, n: 1000);
+      expect(ls, isNotEmpty);
+      expect(ls.where((l) => l.modo == 'idolos'), isEmpty, reason: r.slug);
+      final total = (await b.aperturas()).firstWhere((a) => a['id'] == r.slug)['total'];
+      expect(total, (await b.avanceCurso(r.slug)).fold<int>(0, (s, x) => s + x.$1), reason: r.slug);
+    }
+    // Siguen en la Escuela de Ídolos, sin hacerse pasar por tu curso.
+    final id = await b.sesion(modo: 'idolos', n: 1000);
+    expect(id, isNotEmpty);
+    expect(id.where((l) => ramas.any((r) => r.nombre == l.apertura)), isEmpty);
+    await b.db.close();
+  });
 }

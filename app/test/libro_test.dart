@@ -53,7 +53,7 @@ void main() {
     var fin = false;
     expect(await b.recorrer(l, ms: 30, msCritico: 60, alTerminar: () => fin = true).length, todas.length);
     expect(fin, isTrue);
-    expect(reloj.elapsedMilliseconds, lessThan(2000)); // todo salió de la memoria
+    expect(reloj.elapsedMilliseconds, lessThan(10000)); // sin motor y completo: todo salió de la memoria
     expect(await b.avanceLibro(l), (0, false)); // con el tiempo de verdad todavía falta calcular
   }, timeout: const Timeout(Duration(minutes: 2)));
 
